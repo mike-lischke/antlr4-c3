@@ -26,6 +26,20 @@ export interface IRuleWithStartToken {
 export type RuleWithStartTokenList = IRuleWithStartToken[];
 
 /**
+ * Options for a single candidate collection run.
+ */
+export interface ICollectCandidatesOptions {
+    /** Maximum time in milliseconds the collection may take. Zero, negative or undefined means no timeout. */
+    timeout?: number;
+
+    /**
+     * A signal that aborts the collection when it is aborted. In a single threaded JavaScript environment the signal
+     * can only change during the walk when it is aborted from within it (for example by a semantic predicate).
+     */
+    cancel?: AbortSignal;
+}
+
+/**
  * All the candidates which have been found. Tokens and rules are separated.
  * Token entries include a list of tokens that directly follow them (see also the "following" member in the
  * FollowSetWithPath class).
@@ -35,6 +49,12 @@ export type RuleWithStartTokenList = IRuleWithStartToken[];
 export class CandidatesCollection {
     public tokens = new Map<number, TokenList>();
     public rules = new Map<number, ICandidateRule>();
+
+    /**
+     * True if the collection was cancelled or timed out. In that case the candidates may be incomplete, or the
+     * collection may even be empty.
+     */
+    public isCancelled = false;
 }
 
 /**
@@ -135,6 +155,11 @@ export class CodeCompletionCore {
     private tokenStartIndex = 0;
     private statesProcessed = 0;
 
+    private timeout = 0;
+    private cancelSignal: AbortSignal | undefined;
+    private timeoutStart = 0;
+    private cancelled = false;
+
     /**
      * A mapping of rule index + token stream position to end token positions.
      * A rule which has been visited before with the same input position will always produce the same output positions.
@@ -165,9 +190,14 @@ export class CodeCompletionCore {
      *
      * @param caretTokenIndex The index of the token at the caret position.
      * @param context An option parser rule context to limit the search space.
-     * @returns The collection of completion candidates.
+     * @param options Options to cancel the collection, either by a signal or after a timeout.
+     * @returns The collection of completion candidates. If the collection was cancelled or timed out, its
+     *          `isCancelled` flag is set and the candidates may be incomplete.
      */
-    public collectCandidates(caretTokenIndex: number, context?: ParserRuleContext): CandidatesCollection {
+    public collectCandidates(caretTokenIndex: number, context?: ParserRuleContext,
+        options?: ICollectCandidatesOptions): CandidatesCollection {
+        this.resetCancellation(options);
+
         this.shortcutMap.clear();
         this.candidates.rules.clear();
         this.candidates.tokens.clear();
@@ -202,6 +232,10 @@ export class CodeCompletionCore {
         this.processRule(this.atn.getRuleStartState(startRule), 0, callStack, 0, 0);
 
         if (this.showResult) {
+            if (this.candidates.isCancelled) {
+                console.log("*** TIMED OUT ***");
+            }
+
             console.log(`States processed: ${this.statesProcessed}`);
             console.log("\n\nCollected rules:\n");
             for (const rule of this.candidates.rules) {
@@ -230,6 +264,7 @@ export class CodeCompletionCore {
 
         // The core reuses its collection for the next call, so hand out a snapshot that stays stable.
         const result = new CandidatesCollection();
+        result.isCancelled = this.candidates.isCancelled;
         result.tokens = new Map(this.candidates.tokens);
         result.rules = new Map(this.candidates.rules);
 
@@ -244,6 +279,41 @@ export class CodeCompletionCore {
      */
     private checkPredicate(transition: PredicateTransition): boolean {
         return transition.getPredicate().evaluate(this.parser, ParserRuleContext.empty);
+    }
+
+    /**
+     * Checks whether the current run was cancelled by the caller or has timed out. Once a run is cancelled, the
+     * check keeps returning true.
+     *
+     * @param includeTimeout If true also checks the timeout. The ATN walk only checks the timeout between rules, to
+     *                       keep the clock lookup out of the per-state loop.
+     * @returns true if the run is cancelled.
+     */
+    private checkCancelled(includeTimeout: boolean): boolean {
+        if (this.cancelled) {
+            return true;
+        }
+
+        if (this.cancelSignal?.aborted === true
+            || (includeTimeout && this.timeout > 0 && performance.now() - this.timeoutStart > this.timeout)) {
+            this.cancelled = true;
+            this.candidates.isCancelled = true;
+        }
+
+        return this.cancelled;
+    }
+
+    /**
+     * Prepares the cancellation state for a new run.
+     *
+     * @param options The options of the run, if any.
+     */
+    private resetCancellation(options?: ICollectCandidatesOptions): void {
+        this.timeout = options?.timeout ?? 0;
+        this.cancelSignal = options?.cancel;
+        this.timeoutStart = performance.now();
+        this.cancelled = false;
+        this.candidates.isCancelled = false;
     }
 
     /**
@@ -477,6 +547,11 @@ export class CodeCompletionCore {
     private processRule(startState: RuleStartState, tokenListIndex: number, callStack: RuleWithStartTokenList,
         precedence: number, indentation: number): RuleEndStatus {
 
+        // Cancelled by the caller or timed out?
+        if (this.checkCancelled(true)) {
+            return new Set();
+        }
+
         // Start with rule specific handling before going into the ATN walk.
 
         // Check first if we've taken this path with the same input before.
@@ -599,6 +674,10 @@ export class CodeCompletionCore {
         statePipeline.push({ state: startState, tokenListIndex });
 
         while (statePipeline.length > 0) {
+            if (this.checkCancelled(false)) {
+                return new Set();
+            }
+
             currentEntry = statePipeline.pop()!;
             ++this.statesProcessed;
 
@@ -631,6 +710,10 @@ export class CodeCompletionCore {
 
                     const endStatus = this.processRule(transition.target, currentEntry.tokenListIndex, callStack,
                         transition.precedence, indentation + 1);
+                    if (this.cancelled) {
+                        return new Set();
+                    }
+
                     for (const position of endStatus) {
                         statePipeline.push({
                             state: transition.followState,

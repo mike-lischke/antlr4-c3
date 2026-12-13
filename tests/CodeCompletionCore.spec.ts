@@ -67,6 +67,7 @@ describe("Code Completion Tests", () => {
             const tokenStream = new CommonTokenStream(lexer);
 
             const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
             const ctx = parser.test1();
 
             const core = new CodeCompletionCore(parser);
@@ -82,6 +83,50 @@ describe("Code Completion Tests", () => {
             // The first result must not be touched by the second call.
             expect(first.tokens.size).toEqual(5);
             expect(first.tokens.has(WhiteboxLexer.IPSUM)).toEqual(true);
+        });
+
+        it("Aborts a collection when the cancellation signal is already aborted", () => {
+            const inputStream = CharStream.fromString("LOREM ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test1();
+
+            const core = new CodeCompletionCore(parser);
+            const controller = new AbortController();
+            controller.abort();
+
+            const cancelled = core.collectCandidates(1, ctx, { cancel: controller.signal });
+            expect(cancelled.isCancelled).toEqual(true);
+            expect(cancelled.tokens.size).toEqual(0);
+
+            // The next run without cancellation is complete again.
+            const complete = core.collectCandidates(1, ctx);
+            expect(complete.isCancelled).toEqual(false);
+            expect(complete.tokens.size).toEqual(5);
+        });
+
+        it("Aborts a collection when the timeout expires", () => {
+            const inputStream = CharStream.fromString("LOREM ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test1();
+
+            const core = new CodeCompletionCore(parser);
+
+            // A nanosecond budget is exceeded by collecting the tokens already, so the run is cancelled right away.
+            const cancelled = core.collectCandidates(1, ctx, { timeout: 0.000001 });
+            expect(cancelled.isCancelled).toEqual(true);
+
+            // The timeout must not leak into the next run.
+            const complete = core.collectCandidates(1, ctx);
+            expect(complete.isCancelled).toEqual(false);
+            expect(complete.tokens.size).toEqual(5);
         });
 
         it("Caret at transition to rule with empty follow set (epsilon-only transition to rule end)", () => {
