@@ -1,5 +1,19 @@
 {
     "jest.jestCommandLine": "npm run test --",
     "jest.rootPath": "tests",
-    "jest.autoRun": "off"
+    "jest.autoRun": "off",
+    "chat.tools.terminal.autoApprove": {
+        "npx tsc": true,
+        "npx eslint": true,
+        "npx vitest": true,
+        "npm run build": true,
+        "npm run eslint": true,
+        "npm run test": true,
+        "npm run test-coverage": true,
+        "npm run generate": true,
+        "git rev-parse": true,
+        "git status": true,
+        "git diff": true,
+        "gh": true
+    }
 }
