@@ -5,7 +5,7 @@
 
 import { SymbolConstructor, BaseSymbol } from "./BaseSymbol.js";
 import { DuplicateSymbolError } from "./DuplicateSymbolError.js";
-import { INamespaceSymbol } from "./NamespaceSymbol.js";
+import { type INamespaceSymbol } from "./NamespaceSymbol.js";
 
 /** Defines the  */
 export interface IScopedSymbol extends BaseSymbol {
@@ -194,6 +194,10 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
     }
 
     public clear(): void {
+        for (const child of this.#children) {
+            child.setParent(undefined);
+        }
+
         this.#children = [];
         this.#names.clear();
     }
@@ -205,26 +209,22 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
      * @param symbol The symbol to add as a child.
      */
     public addSymbol(symbol: BaseSymbol): void {
+        const symbolTable = this.symbolTable;
+        const allowDuplicates = symbolTable?.options.allowDuplicateSymbols === true;
+        const count = this.#names.get(symbol.name);
+        const isOwnChild = this.#children.includes(symbol);
+
+        // Check for duplicates before anything is changed, so a rejected symbol stays in its previous scope.
+        if (!allowDuplicates && count !== undefined && !isOwnChild) {
+            throw new DuplicateSymbolError("Attempt to add duplicate symbol '" + symbol.name + "'");
+        }
+
         symbol.removeFromParent();
 
-        // Check for duplicates first.
-        const symbolTable = this.symbolTable;
-        const count = this.#names.get(symbol.name);
-        if (!symbolTable || !symbolTable.options.allowDuplicateSymbols) {
-            if (count !== undefined) {
-                throw new DuplicateSymbolError("Attempt to add duplicate symbol '" + (symbol.name ?? "<anonymous>") +
-                    "'");
-            } else {
-                this.#names.set(symbol.name, 1);
-            }
-
-            const index = this.#children.indexOf(symbol);
-            if (index > -1) {
-                throw new DuplicateSymbolError("Attempt to add duplicate symbol '" + (symbol.name ?? "<anonymous>") +
-                    "'");
-            }
+        if (allowDuplicates) {
+            this.#names.set(symbol.name, (this.#names.get(symbol.name) ?? 0) + 1);
         } else {
-            this.#names.set(symbol.name, count === undefined ? 1 : count + 1);
+            this.#names.set(symbol.name, 1);
         }
 
         this.#children.push(symbol);
@@ -259,20 +259,16 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
         t: SymbolConstructor<T, Args>): Promise<T[]> {
         const result: T[] = [];
 
-        const childPromises: Array<Promise<T[]>> = [];
-        this.#children.forEach((child) => {
+        // Walk depth first so the result matches the synchronous twin and the definition order.
+        for (const child of this.#children) {
             if (child instanceof t) {
                 result.push(child);
             }
 
             if (child instanceof ScopedSymbol) {
-                childPromises.push(child.getNestedSymbolsOfType(t));
+                result.push(...await child.getNestedSymbolsOfType(t));
             }
-        });
-        const childSymbols = await Promise.all(childPromises);
-        childSymbols.forEach((entry) => {
-            result.push(...entry);
-        });
+        }
 
         return result;
     }
@@ -309,20 +305,15 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
     public async getAllNestedSymbols(name?: string): Promise<BaseSymbol[]> {
         const result: BaseSymbol[] = [];
 
-        const childPromises: Array<Promise<BaseSymbol[]>> = [];
-        this.#children.forEach((child) => {
+        for (const child of this.#children) {
             if (!name || child.name === name) {
                 result.push(child);
             }
 
             if (child instanceof ScopedSymbol) {
-                childPromises.push(child.getAllNestedSymbols(name));
+                result.push(...await child.getAllNestedSymbols(name));
             }
-        });
-        const childSymbols = await Promise.all(childPromises);
-        childSymbols.forEach((entry) => {
-            result.push(...entry);
-        });
+        }
 
         return result;
     }
@@ -353,17 +344,17 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
      *
      * @returns A promise resolving to direct children of a given type.
      */
-    public getSymbolsOfType<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>): Promise<T[]> {
-        return new Promise((resolve) => {
-            const result: T[] = [];
-            this.#children.forEach((child) => {
-                if (child instanceof t) {
-                    result.push(child);
-                }
-            });
+    public getSymbolsOfType<T extends BaseSymbol, Args extends unknown[]>(
+        t: SymbolConstructor<T, Args>): Promise<T[]> {
+        const result: T[] = [];
 
-            resolve(result);
-        });
+        for (const child of this.#children) {
+            if (child instanceof t) {
+                result.push(child);
+            }
+        }
+
+        return Promise.resolve(result);
     }
 
     /**
@@ -395,7 +386,7 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
 
         if (!localOnly) {
             if (this.parent) {
-                const childSymbols = await this.getAllSymbols(t, true);
+                const childSymbols = await this.parent.getAllSymbols(t, localOnly);
                 result.push(...childSymbols);
             }
         }
@@ -432,7 +423,7 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
 
         if (!localOnly) {
             if (this.parent) {
-                const childSymbols = this.getAllSymbolsSync(t, true);
+                const childSymbols = this.parent.getAllSymbolsSync(t, localOnly);
                 result.push(...childSymbols);
             }
         }
@@ -573,24 +564,27 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
      * @returns the next symbol in definition order, regardless of the scope.
      */
     public nextOf(child: BaseSymbol): BaseSymbol | undefined {
-        if (!(child.parent)) {
-            return undefined;
-        }
-
         if (child.parent !== this) {
-            return child.parent.nextOf(child);
+            return child.parent?.nextOf(child);
         }
 
+        // A scope is entered before its first child, so that child is the next symbol in definition order.
         if (child instanceof ScopedSymbol && child.children.length > 0) {
             return child.children[0];
         }
 
-        const sibling = this.nextSiblingOf(child);
-        if (sibling) {
-            return sibling;
+        // Walk up until a scope has a sibling after the current one. Returning a scope's first child here would
+        // jump back into a body we are leaving.
+        let current = child;
+        while (current.parent) {
+            const sibling = current.parent.nextSiblingOf(current);
+            if (sibling) {
+                return sibling;
+            }
+            current = current.parent;
         }
 
-        return (this.parent as ScopedSymbol).nextOf(this);
+        return undefined;
     }
 
     private isNamespace(candidate: unknown): candidate is INamespaceSymbol {

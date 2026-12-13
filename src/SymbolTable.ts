@@ -3,12 +3,13 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import { ParseTree } from "antlr4ng";
+import { type ParseTree } from "antlr4ng";
 
-import { ISymbolTableOptions } from "./types.js";
+import { type ISymbolTableOptions } from "./types.js";
 
-import { SymbolConstructor, BaseSymbol } from "./BaseSymbol.js";
-import { IScopedSymbol, ScopedSymbol } from "./ScopedSymbol.js";
+import { type SymbolConstructor, BaseSymbol } from "./BaseSymbol.js";
+import { DuplicateSymbolError } from "./DuplicateSymbolError.js";
+import { type IScopedSymbol, ScopedSymbol } from "./ScopedSymbol.js";
 import { NamespaceSymbol } from "./NamespaceSymbol.js";
 
 export interface ISymbolTable extends IScopedSymbol {
@@ -166,13 +167,17 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
         delimiter = "."): Promise<NamespaceSymbol> {
         const parts = path.split(delimiter);
         let i = 0;
-        let currentParent = (parent === undefined) ? this : parent;
+        let currentParent = parent ?? this;
         while (i < parts.length - 1) {
-            let namespace = await currentParent.resolve(parts[i], true) as NamespaceSymbol;
-            if (namespace === undefined) {
-                namespace = this.addNewSymbolOfType(NamespaceSymbol, currentParent, parts[i]);
+            const existing = await currentParent.resolve(parts[i], true);
+            if (existing === undefined) {
+                currentParent = this.addNewSymbolOfType(NamespaceSymbol, currentParent, parts[i]);
+            } else if (existing instanceof NamespaceSymbol) {
+                currentParent = existing;
+            } else {
+                throw new DuplicateSymbolError("Symbol '" + parts[i] + "' exists but is not a namespace.");
             }
-            currentParent = namespace;
+
             ++i;
         }
 
@@ -183,14 +188,18 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
         delimiter = "."): NamespaceSymbol {
         const parts = path.split(delimiter);
         let i = 0;
-        let currentParent = (parent === undefined) ? this : parent;
+        let currentParent = parent ?? this;
 
         while (i < parts.length - 1) {
-            let namespace = currentParent.resolveSync(parts[i], true) as NamespaceSymbol;
-            if (namespace === undefined) {
-                namespace = this.addNewSymbolOfType(NamespaceSymbol, currentParent, parts[i]);
+            const existing = currentParent.resolveSync(parts[i], true);
+            if (existing === undefined) {
+                currentParent = this.addNewSymbolOfType(NamespaceSymbol, currentParent, parts[i]);
+            } else if (existing instanceof NamespaceSymbol) {
+                currentParent = existing;
+            } else {
+                throw new DuplicateSymbolError("Symbol '" + parts[i] + "' exists but is not a namespace.");
             }
-            currentParent = namespace;
+
             ++i;
         }
 
@@ -199,34 +208,12 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
 
     public override async getAllSymbols<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>,
         localOnly = false): Promise<T[]> {
-        const result: T[] = await super.getAllSymbols(t, localOnly);
-
-        if (!localOnly) {
-            const dependencyResults = await Promise.all([...this.dependencies].map((dependency) => {
-                return (
-                    dependency.getAllSymbols(t, localOnly)
-                );
-            }));
-
-            dependencyResults.forEach((value) => {
-                result.push(...value);
-            });
-        }
-
-        return result;
+        return this.collectSymbols(t, localOnly, new Set());
     }
 
     public override getAllSymbolsSync<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>,
         localOnly = false): T[] {
-        const result: T[] = super.getAllSymbolsSync(t, localOnly);
-
-        if (!localOnly) {
-            this.dependencies.forEach((dependency) => {
-                result.push(...dependency.getAllSymbolsSync(t, localOnly));
-            });
-        }
-
-        return result;
+        return this.collectSymbolsSync(t, localOnly, new Set());
     }
 
     public async symbolWithContext(context: ParseTree): Promise<BaseSymbol | undefined> {
@@ -254,21 +241,11 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
             return undefined;
         };
 
-        let symbols = await this.getAllSymbols(BaseSymbol);
+        const symbols = await this.getAllSymbols(BaseSymbol);
         for (const symbol of symbols) {
             const result = findRecursive(symbol);
             if (result) {
                 return result;
-            }
-        }
-
-        for (const dependency of this.dependencies) {
-            symbols = await dependency.getAllSymbols(BaseSymbol);
-            for (const symbol of symbols) {
-                const result = findRecursive(symbol);
-                if (result) {
-                    return result;
-                }
             }
         }
 
@@ -300,7 +277,7 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
             return undefined;
         };
 
-        let symbols = this.getAllSymbolsSync(BaseSymbol);
+        const symbols = this.getAllSymbolsSync(BaseSymbol);
         for (const symbol of symbols) {
             const result = findRecursive(symbol);
             if (result) {
@@ -308,26 +285,40 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
             }
         }
 
-        for (const dependency of this.dependencies) {
-            symbols = dependency.getAllSymbolsSync(BaseSymbol);
-            for (const symbol of symbols) {
-                const result = findRecursive(symbol);
-                if (result) {
-                    return result;
-                }
-            }
-        }
-
         return undefined;
     }
 
     public override async resolve(name: string, localOnly = false): Promise<BaseSymbol | undefined> {
-        let result = await super.resolve(name, localOnly);
+        return this.resolveInternal(name, localOnly, new Set());
+    }
+
+    public override resolveSync(name: string, localOnly = false): BaseSymbol | undefined {
+        return this.resolveInternalSync(name, localOnly, new Set());
+    }
+
+    /**
+     * Resolves a name in this table and its dependencies. The visited set stops the search when dependencies form
+     * a cycle (A depends on B, B on A).
+     *
+     * @param name The name of the symbol to resolve.
+     * @param localOnly If true only this table is searched, not its dependencies.
+     * @param visited The tables already visited by this lookup.
+     *
+     * @returns the found symbol or undefined.
+     */
+    private async resolveInternal(name: string, localOnly: boolean,
+        visited: Set<SymbolTable>): Promise<BaseSymbol | undefined> {
+        if (visited.has(this)) {
+            return undefined;
+        }
+        visited.add(this);
+
+        const result = await super.resolve(name, localOnly);
         if (!result && !localOnly) {
             for (const dependency of this.dependencies) {
-                result = await dependency.resolve(name, false);
-                if (result) {
-                    return result;
+                const dependencyResult = await dependency.resolveInternal(name, false, visited);
+                if (dependencyResult) {
+                    return dependencyResult;
                 }
             }
         }
@@ -335,14 +326,65 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
         return result;
     }
 
-    public override resolveSync(name: string, localOnly = false): BaseSymbol | undefined {
-        let result = super.resolveSync(name, localOnly);
+    private resolveInternalSync(name: string, localOnly: boolean,
+        visited: Set<SymbolTable>): BaseSymbol | undefined {
+        if (visited.has(this)) {
+            return undefined;
+        }
+        visited.add(this);
+
+        const result = super.resolveSync(name, localOnly);
         if (!result && !localOnly) {
             for (const dependency of this.dependencies) {
-                result = dependency.resolveSync(name, false);
-                if (result) {
-                    return result;
+                const dependencyResult = dependency.resolveInternalSync(name, false, visited);
+                if (dependencyResult) {
+                    return dependencyResult;
                 }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * Collects the symbols of a given type from this table and, unless localOnly is set, from its dependencies.
+     * The visited set stops the search when dependencies form a cycle (A depends on B, B on A).
+     *
+     * @param t The type of the symbols to collect.
+     * @param localOnly If true only this table is searched, not its dependencies.
+     * @param visited The tables already visited by this collection.
+     *
+     * @returns the collected symbols.
+     */
+    private async collectSymbols<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>,
+        localOnly: boolean, visited: Set<SymbolTable>): Promise<T[]> {
+        if (visited.has(this)) {
+            return [];
+        }
+        visited.add(this);
+
+        const result: T[] = await super.getAllSymbols(t, localOnly);
+        if (!localOnly) {
+            for (const dependency of this.dependencies) {
+                const dependencySymbols = await dependency.collectSymbols(t, false, visited);
+                result.push(...dependencySymbols);
+            }
+        }
+
+        return result;
+    }
+
+    private collectSymbolsSync<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>,
+        localOnly: boolean, visited: Set<SymbolTable>): T[] {
+        if (visited.has(this)) {
+            return [];
+        }
+        visited.add(this);
+
+        const result: T[] = super.getAllSymbolsSync(t, localOnly);
+        if (!localOnly) {
+            for (const dependency of this.dependencies) {
+                result.push(...dependency.collectSymbolsSync(t, false, visited));
             }
         }
 

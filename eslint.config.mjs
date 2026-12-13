@@ -3,31 +3,29 @@
  * Licensed under the BSD 3-clause License. See License.txt in the project root for license information.
  */
 
+import { defineConfig, globalIgnores } from "eslint/config";
+
 import eslint from "@eslint/js";
-import tslint from "typescript-eslint";
+import tseslint from "typescript-eslint";
 import stylistic from "@stylistic/eslint-plugin";
 import jsdoc from "eslint-plugin-jsdoc";
 import preferArrow from "eslint-plugin-prefer-arrow";
-import importPlugin from "eslint-plugin-import";
 
-export default tslint.config(
+export default defineConfig(
     eslint.configs.recommended,
-    ...tslint.configs.strictTypeChecked,
-    ...tslint.configs.stylisticTypeChecked,
+    tseslint.configs.strictTypeChecked,
+    tseslint.configs.stylisticTypeChecked,
     jsdoc.configs["flat/recommended"],
+    globalIgnores(["**/generated/*"], "c3/generated"),
     {
-        // This must be in its own object to avoid a bug in the ESLint parser.
-        ignores: ["**/generated/*"],
-    },
-    {
+        name: "c3/rules",
         plugins: {
             "@stylistic": stylistic,
             "jsdoc": jsdoc,
             "prefer-arrow": preferArrow,
-            "import": importPlugin,
         },
         languageOptions: {
-            parser: tslint.parser,
+            parser: tseslint.parser,
             parserOptions: {
                 projectService: {
                     allowDefaultProject: ["eslint.config.mjs", "build/*.ts", "vitest.config.ts"],
@@ -69,7 +67,7 @@ export default tslint.config(
                 "double",
                 {
                     "avoidEscape": true,
-                    "allowTemplateLiterals": true
+                    "allowTemplateLiterals": "always"
                 }
             ],
             "@stylistic/indent": [

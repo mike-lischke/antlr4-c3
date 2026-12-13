@@ -61,6 +61,29 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.has(WhiteboxLexer.CONSECTETUR)).toEqual(true);
         });
 
+        it("Returns a candidate snapshot that survives the next collection", () => {
+            const inputStream = CharStream.fromString("LOREM ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            const ctx = parser.test1();
+
+            const core = new CodeCompletionCore(parser);
+            const first = core.collectCandidates(1, ctx);
+            expect(first.tokens.size).toEqual(5);
+
+            core.ignoredTokens = new Set([WhiteboxLexer.IPSUM, WhiteboxLexer.DOLOR]);
+            const second = core.collectCandidates(1, ctx);
+
+            expect(second).not.toBe(first);
+            expect(second.tokens.size).toEqual(3);
+
+            // The first result must not be touched by the second call.
+            expect(first.tokens.size).toEqual(5);
+            expect(first.tokens.has(WhiteboxLexer.IPSUM)).toEqual(true);
+        });
+
         it("Caret at transition to rule with empty follow set (epsilon-only transition to rule end)", () => {
             const inputStream = CharStream.fromString("LOREM ");
             const lexer = new WhiteboxLexer(inputStream);

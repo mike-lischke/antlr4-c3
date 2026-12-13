@@ -17,7 +17,10 @@ import { MemberVisibility, Modifier } from "./types.js";
  * symbols can so provide additional APIs for simpler access to their sub elements, if needed.
  */
 export class BaseSymbol {
-    /** The name of the symbol or empty if anonymous. */
+    /**
+     * The name of the symbol or empty if anonymous. Set it before the symbol is added to a scope: the parent tracks
+     * child names for duplicate detection, so renaming an attached symbol leaves that bookkeeping stale.
+     */
     public name;
 
     /** Reference to the parse tree which contains this symbol. */
@@ -50,10 +53,6 @@ export class BaseSymbol {
     public get previousSibling(): BaseSymbol | undefined {
         if (!this.#parent) {
             return undefined;
-        }
-
-        if (!this.#parent) {
-            return this;
         }
 
         return this.#parent.previousSiblingOf(this);
@@ -180,7 +179,7 @@ export class BaseSymbol {
      *
      * @returns the next enclosing parent of the given type.
      */
-    public getParentOfType<T extends BaseSymbol>(t: SymbolConstructor<T, unknown[]>): T | undefined {
+    public getParentOfType<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>): T | undefined {
         let run = this.#parent;
         while (run) {
             if (run instanceof t) {

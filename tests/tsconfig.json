@@ -1,9 +1,9 @@
 {
     "compilerOptions": {
         "declaration": true,
-        "module": "ES2022",
+        "module": "ESNext",
         "target": "ES2022",
-        "moduleResolution": "node",
+        "moduleResolution": "bundler",
         "noEmit": true,
         "removeComments": false,
         "noImplicitAny": true,
@@ -11,8 +11,11 @@
         "sourceMap": true,
         "inlineSources": true,
         "isolatedModules": false,
-        "allowSyntheticDefaultImports": false,
-        "strictNullChecks": true
+        "strictNullChecks": true,
+        "skipLibCheck": true,
+        "types": [
+            "node"
+        ]
     },
     "include": [
         "**/*.ts",

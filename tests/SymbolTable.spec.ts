@@ -114,6 +114,7 @@ describe("Symbol Table Tests", () => {
         } catch (e) {
             if (e instanceof DuplicateSymbolError) {
                 expect(e.message).toEqual("Attempt to add duplicate symbol 'globalVar3'");
+                expect(e.name).toEqual("DuplicateSymbolError");
             } else {
                 assert.fail();
             }
@@ -129,17 +130,22 @@ describe("Symbol Table Tests", () => {
         expect(scopes[0]).toBeInstanceOf(ScopedSymbol);
 
         const block1 = scopes[0];
+
+        const duplicateMethod = symbolTable.addNewSymbolOfType(MethodSymbol, undefined, "method2");
         try {
-            const duplicateMethod = symbolTable.addNewSymbolOfType(MethodSymbol, undefined, "method2");
             (class1 as ClassSymbol).addSymbol(duplicateMethod); // Must throw.
             assert.fail();
         } catch (e) {
             if (e instanceof DuplicateSymbolError) {
                 expect(e.message).toEqual("Attempt to add duplicate symbol 'method2'");
+
+                // A rejected add must not detach the symbol from its previous scope.
+                expect(duplicateMethod.parent).toBe(symbolTable);
             } else {
                 assert.fail();
             }
         }
+        duplicateMethod.removeFromParent();
 
         let variable = await scopes[0].resolve("globalVar3"); // Resolves to the global var 3.
         expect(variable).toBeInstanceOf(VariableSymbol);
@@ -177,11 +183,14 @@ describe("Symbol Table Tests", () => {
         const allSymbols = await symbolTable.getAllNestedSymbols();
         expect(allSymbols.length).toEqual(94);
 
-        const symbolPath = allSymbols[59].qualifiedName(".", true);
-        expect(symbolPath).toEqual("main.class1.method2.block1.var1");
+        const blockVariable = allSymbols.find((symbol) => {
+            return symbol.qualifiedName(".", true) === "main.class1.method2.block1.var1";
+        });
+        expect(blockVariable).toBeDefined();
 
         const foundSymbol = symbolTable.symbolFromPath("main.class2.method0.block2.var1");
-        expect(foundSymbol).toEqual(allSymbols[78]);
+        expect(foundSymbol).toBeDefined();
+        expect(allSymbols).toContain(foundSymbol);
 
         expect(symbolTable).toEqual(symbolTable.symbolTable);
     });
@@ -296,6 +305,120 @@ describe("Symbol Table Tests", () => {
         expect((await libFunctions2.getAllSymbols(RoutineSymbol)).length).toEqual(666);
     });
 
+    it("Collects symbols from enclosing scopes exactly once", async () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const classSymbol = symbolTable.addNewSymbolOfType(ClassSymbol, undefined, "class0", [], []);
+        const field = symbolTable.addNewSymbolOfType(VariableSymbol, classSymbol, "field", 1);
+        const global = symbolTable.addNewSymbolOfType(VariableSymbol, undefined, "global", 2);
+        const namespace = symbolTable.addNewSymbolOfType(NamespaceSymbol, undefined, "ns");
+        const namespaced = symbolTable.addNewSymbolOfType(VariableSymbol, namespace, "namespaced", 3);
+
+        const syncSymbols = classSymbol.getAllSymbolsSync(VariableSymbol);
+        expect(syncSymbols).toHaveLength(3);
+        expect(syncSymbols[0]).toBe(field);
+        expect(syncSymbols[1]).toBe(global);
+        expect(syncSymbols[2]).toBe(namespaced);
+
+        const asyncSymbols = await classSymbol.getAllSymbols(VariableSymbol);
+        expect(asyncSymbols).toHaveLength(3);
+        expect(asyncSymbols[0]).toBe(field);
+        expect(asyncSymbols[1]).toBe(global);
+        expect(asyncSymbols[2]).toBe(namespaced);
+
+        // A local-only lookup must not ascend to the parent scope.
+        expect(classSymbol.getAllSymbolsSync(VariableSymbol, true)).toHaveLength(1);
+        expect(await classSymbol.getAllSymbols(VariableSymbol, true)).toHaveLength(1);
+    });
+
+    it("Navigates in definition order across scope boundaries", () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const class1 = symbolTable.addNewSymbolOfType(ClassSymbol, undefined, "class1", [], []);
+        const member = symbolTable.addNewSymbolOfType(VariableSymbol, class1, "member", 1);
+        const class2 = symbolTable.addNewSymbolOfType(ClassSymbol, undefined, "class2", [], []);
+        const member2 = symbolTable.addNewSymbolOfType(VariableSymbol, class2, "member2", 2);
+
+        // A scope is entered before its first child.
+        expect(class1.next).toBe(member);
+
+        // Leaving a scope continues with the next sibling of the enclosing scope, not with its own first child.
+        expect(member.next).toBe(class2);
+        expect(class2.previousSibling).toBe(class1);
+
+        // The end of the table has no successor and must not throw.
+        expect(member2.next).toBeUndefined();
+    });
+
+    it("Namespace paths reject non-namespace elements", async () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const outer = symbolTable.addNewSymbolOfType(ClassSymbol, undefined, "outer", [], []);
+
+        await expect(symbolTable.addNewNamespaceFromPath(undefined, "outer.inner")).rejects.toThrow(
+            DuplicateSymbolError);
+        expect(() => {
+            return symbolTable.addNewNamespaceFromPathSync(undefined, "outer.inner");
+        }).toThrow(DuplicateSymbolError);
+        expect(outer.children).toHaveLength(0);
+
+        const namespace = symbolTable.addNewNamespaceFromPathSync(undefined, "a.b");
+        expect(namespace).toBeInstanceOf(NamespaceSymbol);
+        expect(namespace.qualifiedName(".", true)).toEqual("main.a.b");
+    });
+
+    it("Terminates on cyclic table dependencies", async () => {
+        const tableA = new SymbolTable("a", { allowDuplicateSymbols: false });
+        const tableB = new SymbolTable("b", { allowDuplicateSymbols: false });
+        const fromA = tableA.addNewSymbolOfType(VariableSymbol, undefined, "fromA", 1);
+        const fromB = tableB.addNewSymbolOfType(VariableSymbol, undefined, "fromB", 2);
+
+        tableA.addDependencies(tableB);
+        tableB.addDependencies(tableA);
+
+        expect(tableA.getAllSymbolsSync(VariableSymbol)).toEqual([fromA, fromB]);
+        expect(await tableA.getAllSymbols(VariableSymbol)).toEqual([fromA, fromB]);
+
+        expect(tableA.resolveSync("fromB")).toBe(fromB);
+        expect(await tableA.resolve("fromB")).toBe(fromB);
+    });
+
+    it("Detaches children when a scope is cleared", () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const variable = symbolTable.addNewSymbolOfType(VariableSymbol, undefined, "v", 1);
+
+        symbolTable.clear();
+
+        expect(symbolTable.children).toHaveLength(0);
+        expect(variable.parent).toBeUndefined();
+    });
+
+    it("Returns nested symbols in definition order for both API variants", async () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const classSymbol = symbolTable.addNewSymbolOfType(ClassSymbol, undefined, "class0", [], []);
+        const block = symbolTable.addNewSymbolOfType(BlockSymbol, classSymbol, "block");
+        const inner = symbolTable.addNewSymbolOfType(VariableSymbol, block, "inner", 1);
+        const direct = symbolTable.addNewSymbolOfType(VariableSymbol, classSymbol, "direct", 2);
+
+        // A block is entered before the member that follows it.
+        expect(symbolTable.getNestedSymbolsOfTypeSync(VariableSymbol)).toEqual([inner, direct]);
+        expect(await symbolTable.getNestedSymbolsOfType(VariableSymbol)).toEqual([inner, direct]);
+
+        const syncNested = symbolTable.getAllNestedSymbolsSync();
+        expect(await symbolTable.getAllNestedSymbols()).toEqual(syncNested);
+    });
+
+    it("Honours localOnly in routine variable lookups", async () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        symbolTable.addNewSymbolOfType(VariableSymbol, undefined, "globalVar", 1);
+        const method = symbolTable.addNewSymbolOfType(MethodSymbol, undefined, "method");
+        const localVar = symbolTable.addNewSymbolOfType(VariableSymbol, method, "localVar", 2);
+
+        expect(await method.getVariables()).toEqual([localVar]);
+
+        const allVariables = await method.getVariables(false);
+        expect(allVariables).toHaveLength(2);
+        expect(allVariables[0]).toBe(localVar);
+        expect(allVariables[1].name).toEqual("globalVar");
+    });
+
     it("Symbol navigation", async () => {
         const symbolTable = await createClassSymbolTable("main", [10, 10, 10, 20, 34], []);
 
@@ -307,63 +430,67 @@ describe("Symbol Table Tests", () => {
         const variables = await symbolTable.getNestedSymbolsOfType(VariableSymbol);
         expect(variables.length).toEqual(420);
 
-        // A class member.
-        const field7 = variables[211];
-        expect(field7).toBeDefined();
-        expect(field7.firstSibling).toEqual(variables[210]);
+        // A member of an interface: field1 sits between field0 and field2 and is followed by the methods.
+        const interfaceSymbol = await symbolTable.resolve("interface0");
+        expect(interfaceSymbol).toBeInstanceOf(InterfaceSymbol);
+
+        const parent7 = interfaceSymbol as InterfaceSymbol;
+        const field7 = parent7.children[1];
+        expect(field7).toBeInstanceOf(FieldSymbol);
+        expect(field7.firstSibling).toBe(parent7.children[0]);
+        expect(field7.previousSibling).toBe(parent7.children[0]);
+        expect(field7.nextSibling).toBe(parent7.children[2]);
         expect(field7.lastSibling!.name).toEqual("method9");
-        expect(field7.previousSibling).toEqual(variables[210]);
-        expect(field7.nextSibling).toEqual(variables[212]);
 
-        expect(field7.firstSibling!.firstSibling!.firstSibling!.firstSibling).toEqual(field7.firstSibling);
-        expect(field7.lastSibling!.lastSibling!.lastSibling!.lastSibling).toEqual(field7.lastSibling);
-        expect(field7.firstSibling!.lastSibling!.firstSibling!.firstSibling).toEqual(field7.firstSibling);
-        expect(field7.lastSibling!.firstSibling!.firstSibling!.lastSibling).toEqual(field7.lastSibling);
+        expect(field7.firstSibling!.firstSibling!.firstSibling!.firstSibling).toBe(field7.firstSibling);
+        expect(field7.lastSibling!.lastSibling!.lastSibling!.lastSibling).toBe(field7.lastSibling);
+        expect(field7.firstSibling!.lastSibling!.firstSibling!.firstSibling).toBe(field7.firstSibling);
+        expect(field7.lastSibling!.firstSibling!.firstSibling!.lastSibling).toBe(field7.lastSibling);
 
-        expect(field7.parent).toBeInstanceOf(InterfaceSymbol);
-
-        const parent7 = field7.parent as InterfaceSymbol;
         expect(parent7.indexOfChild(field7)).toEqual(1);
-        expect(parent7.firstChild).toEqual(field7.firstSibling);
-        expect(parent7.lastChild).toEqual(field7.lastSibling);
+        expect(parent7.firstChild).toBe(field7.firstSibling);
+        expect(parent7.lastChild).toBe(field7.lastSibling);
 
         // A local variable (a single one in a block).
-        const var1 = variables[286];
-        expect(var1).toBeDefined();
-        expect(var1.firstSibling).toEqual(var1);
-        expect(var1.lastSibling!.name).toEqual("var1");
+        const blocks = await symbolTable.getNestedSymbolsOfType(BlockSymbol);
+        const block1 = blocks[0];
+        expect(block1.children).toHaveLength(1);
+
+        const var1 = block1.children[0];
+        expect(var1).toBeInstanceOf(VariableSymbol);
+        expect(var1.firstSibling).toBe(var1);
+        expect(var1.lastSibling).toBe(var1);
         expect(var1.previousSibling).toBeUndefined();
         expect(var1.nextSibling).toBeUndefined();
 
-        expect(var1.firstSibling!.firstSibling!.firstSibling!.firstSibling).toEqual(var1.firstSibling);
-        expect(var1.lastSibling!.lastSibling!.lastSibling!.lastSibling).toEqual(var1.lastSibling);
-        expect(var1.firstSibling!.lastSibling!.firstSibling!.firstSibling).toEqual(var1.firstSibling);
-        expect(var1.lastSibling!.firstSibling!.firstSibling!.lastSibling).toEqual(var1.lastSibling);
+        expect(var1.firstSibling!.firstSibling!.firstSibling!.firstSibling).toBe(var1.firstSibling);
+        expect(var1.lastSibling!.lastSibling!.lastSibling!.lastSibling).toBe(var1.lastSibling);
+        expect(var1.firstSibling!.lastSibling!.firstSibling!.firstSibling).toBe(var1.firstSibling);
+        expect(var1.lastSibling!.firstSibling!.firstSibling!.lastSibling).toBe(var1.lastSibling);
 
-        const block1 = var1.parent;
-        expect(block1!.indexOfChild(field7)).toEqual(-1);
-        expect(block1!.indexOfChild(var1)).toEqual(0);
-        expect(block1!.firstChild).toEqual(var1.firstSibling);
-        expect(block1!.lastChild).toEqual(var1.lastSibling);
+        expect(block1.indexOfChild(field7)).toEqual(-1);
+        expect(block1.indexOfChild(var1)).toEqual(0);
+        expect(block1.firstChild).toBe(var1.firstSibling);
+        expect(block1.lastChild).toBe(var1.lastSibling);
 
-        // A global variable.
-        const var15 = variables[19];
-        expect(var15).toBeDefined();
-        expect(var15.firstSibling).toEqual(symbolTable.firstChild);
-        expect(var15.lastSibling!.name).toEqual("globalConst33");
-        expect(var15.previousSibling).toEqual(variables[18]);
-        expect(var15.nextSibling?.name).toEqual("globalConst0");
+        // A global variable, followed by the literal symbols.
+        const var15 = await symbolTable.resolve("globalVar19");
+        expect(var15).toBeInstanceOf(VariableSymbol);
+        expect(var15!.firstSibling).toBe(symbolTable.firstChild);
+        expect(var15!.lastSibling!.name).toEqual("globalConst33");
+        expect(var15!.previousSibling?.name).toEqual("globalVar18");
+        expect(var15!.nextSibling?.name).toEqual("globalConst0");
+        expect(var15!.parent).toBe(symbolTable);
 
-        expect(var15.parent).toBeInstanceOf(SymbolTable);
+        const st1 = var15!.parent as ScopedSymbol;
+        expect(st1.indexOfChild(var15!)).toEqual(39);
+        expect(st1.firstChild).toBe(var15!.firstSibling);
+        expect(st1.lastChild).toBe(var15!.lastSibling);
 
-        const st1 = var15.parent as ScopedSymbol;
-        expect(st1.indexOfChild(var15)).toEqual(39);
-        expect(st1.firstChild).toEqual(var15.firstSibling);
-        expect(st1.lastChild).toEqual(var15.lastSibling);
-
-        const next = variables[284].next;
-        expect(next).toBeDefined();
-        expect(next!.qualifiedName(".", true)).toEqual("main.class6.method7.block1.var1");
+        // The last symbol of block1 is followed by block2, the next sibling of the enclosing block scope.
+        const lastLocal = symbolTable.symbolFromPath("main.class6.method7.block1.var1");
+        expect(lastLocal).toBeDefined();
+        expect(lastLocal!.next?.qualifiedName(".", true)).toEqual("main.class6.method7.block2");
 
         const symbol = await symbolTable.symbolWithContext(dummyNode);
         expect(symbol).toBeDefined();

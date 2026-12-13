@@ -9,7 +9,7 @@ The package has to be consumable from ESM and CommonJS projects and runs in Node
 
 ## Decision
 
-- `tsc` runs with `emitDeclarationOnly: true`, `outDir: "lib"`, `rootDir: "."` and produces only the `.d.ts` files for `index.ts` and `src/`.
+- `tsc` — the native TypeScript 7 compiler, see [0006](0006-native-typescript-7-side-by-side.md) — runs with `emitDeclarationOnly: true`, `outDir: "lib"`, `rootDir: "."` and produces only the `.d.ts` files for `index.ts` and `src/`.
 - `esbuild` bundles `index.ts` twice: `lib/index.mjs` (ESM) and `lib/index.cjs` (CJS), with `--target=esnext --keep-names --packages=external`.
 - `package.json` is `"type": "module"` and exposes the artifacts through `exports` (`types`, `require`, `import`). `antlr4ng` stays a regular dependency and is not bundled.
 

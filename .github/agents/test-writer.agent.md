@@ -19,7 +19,7 @@ Never add or edit files under `tests/generated/`. Those parsers are generated an
 ## Imports and structure
 
 - Import the runtime by package name: `import { CharStream, CommonTokenStream, /* … */ } from "antlr4ng";`.
-- Import project sources with a relative path and no `.js` extension: `import { CodeCompletionCore } from "../src/CodeCompletionCore";`. The tests use `moduleResolution: "node"` in `tests/tsconfig.json`.
+- Import project sources with a relative path and no `.js` extension: `import { CodeCompletionCore } from "../src/CodeCompletionCore";`. The tests use `moduleResolution: "bundler"` in `tests/tsconfig.json`.
 - Import generated parsers from `./generated/*Lexer` and `./generated/*Parser`.
 - Use `describe`/`it`/`expect` from `vitest` (and `assert` where the existing specs use it).
 - Keep the MIT copyright header used in `tests/`.

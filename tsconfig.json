@@ -16,8 +16,11 @@
         "isolatedModules": true,
         "esModuleInterop": true,
         "forceConsistentCasingInFileNames": true,
-        "allowSyntheticDefaultImports": false,
         "strictNullChecks": true,
+        "skipLibCheck": true,
+        "types": [
+            "node"
+        ],
     },
     "compileOnSave": true,
     "include": [

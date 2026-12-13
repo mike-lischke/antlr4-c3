@@ -3,8 +3,6 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-/* eslint-disable max-classes-per-file */
-
 import {
     ATN, ATNState, IntervalSet, Parser, ParserRuleContext, Token, TokenStream, Vocabulary, Transition,
     PredicateTransition, RuleTransition, RuleStartState, PrecedencePredicateTransition,
@@ -35,8 +33,8 @@ export type RuleWithStartTokenList = IRuleWithStartToken[];
  * found during evaluation.
  */
 export class CandidatesCollection {
-    public tokens: Map<number, TokenList> = new Map();
-    public rules: Map<number, ICandidateRule> = new Map();
+    public tokens = new Map<number, TokenList>();
+    public rules = new Map<number, ICandidateRule>();
 }
 
 /**
@@ -47,9 +45,11 @@ export class CandidatesCollection {
  * a fixed sequence in the grammar.
  */
 class FollowSetWithPath {
-    public intervals: IntervalSet;
     public path: RuleList = [];
     public following: TokenList = [];
+
+    public constructor(public intervals: IntervalSet) {
+    }
 }
 
 /**
@@ -59,9 +59,8 @@ class FollowSetWithPath {
  * Hence it can be shared between all C3 instances, however it depends on the actual parser class (type).
  */
 class FollowSetsHolder {
-    public sets: FollowSetWithPath[];
-    public combined: IntervalSet;
-    public isExhaustive: boolean;
+    public constructor(public sets: FollowSetWithPath[], public combined: IntervalSet, public isExhaustive: boolean) {
+    }
 }
 
 type FollowSetsPerState = Map<number, FollowSetsHolder>;
@@ -130,8 +129,8 @@ export class CodeCompletionCore {
     private atn: ATN;
     private vocabulary: Vocabulary;
     private ruleNames: string[];
-    private tokens: Token[];
-    private precedenceStack: number[];
+    private tokens: Token[] = [];
+    private precedenceStack: number[] = [];
 
     private tokenStartIndex = 0;
     private statesProcessed = 0;
@@ -139,8 +138,11 @@ export class CodeCompletionCore {
     /**
      * A mapping of rule index + token stream position to end token positions.
      * A rule which has been visited before with the same input position will always produce the same output positions.
+     * The precedence level is not part of the key, matching the original C3 implementation and its ports, so for a
+     * left-recursive rule the result cached for one precedence level is reused at the same token position. Adding it
+     * would change completion results and needs its own measurement.
      */
-    private shortcutMap: Map<number, Map<number, RuleEndStatus>> = new Map();
+    private shortcutMap = new Map<number, Map<number, RuleEndStatus>>();
 
     /** The collected candidates (rules and tokens). */
     private candidates: CandidatesCollection = new CandidatesCollection();
@@ -173,16 +175,13 @@ export class CodeCompletionCore {
         this.precedenceStack = [];
 
         this.tokenStartIndex = context?.start ? context.start.tokenIndex : 0;
-        // eslint-disable-next-line no-underscore-dangle
+
         const tokenStream: TokenStream = this.parser.tokenStream;
 
         this.tokens = [];
         let offset = this.tokenStartIndex;
         while (true) {
             const token = tokenStream.get(offset++);
-            if (!token) {
-                break;
-            }
             if (token.channel === Token.DEFAULT_CHANNEL) {
                 this.tokens.push(token);
 
@@ -200,7 +199,7 @@ export class CodeCompletionCore {
 
         const callStack: RuleWithStartTokenList = [];
         const startRule = context ? context.ruleIndex : 0;
-        this.processRule(this.atn.ruleToStartState[startRule]!, 0, callStack, 0, 0);
+        this.processRule(this.atn.getRuleStartState(startRule), 0, callStack, 0, 0);
 
         if (this.showResult) {
             console.log(`States processed: ${this.statesProcessed}`);
@@ -213,7 +212,7 @@ export class CodeCompletionCore {
                 console.log(this.ruleNames[rule[0]] + ", path: ", path);
             }
 
-            const sortedTokens: Set<string> = new Set();
+            const sortedTokens = new Set<string>();
             for (const token of this.candidates.tokens) {
                 let value = this.vocabulary.getDisplayName(token[0]) ?? "";
                 for (const following of token[1]) {
@@ -229,7 +228,12 @@ export class CodeCompletionCore {
             console.log("\n\n");
         }
 
-        return this.candidates;
+        // The core reuses its collection for the next call, so hand out a snapshot that stays stable.
+        const result = new CandidatesCollection();
+        result.tokens = new Map(this.candidates.tokens);
+        result.rules = new Map(this.candidates.rules);
+
+        return result;
     }
 
     /**
@@ -289,7 +293,9 @@ export class CodeCompletionCore {
         if (this.preferredRules.has(ruleIndex)) {
             // Add the rule to our candidates list along with the current rule path,
             // but only if there isn't already an entry like that.
-            const path = ruleWithStartTokenList.slice(0, i).map(({ ruleIndex: candidate }) => { return candidate; });
+            const path = ruleWithStartTokenList.slice(0, i).map(({ ruleIndex: candidate }) => {
+                return candidate;
+            });
             let addNew = true;
             for (const rule of this.candidates.rules) {
                 if (rule[0] !== ruleIndex || rule[1].ruleList.length !== path.length) {
@@ -297,7 +303,9 @@ export class CodeCompletionCore {
                 }
 
                 // Found an entry for this rule. Same path? If so don't add a new (duplicate) entry.
-                if (path.every((v, j) => { return v === rule[1].ruleList[j]; })) {
+                if (path.every((v, j) => {
+                    return v === rule[1].ruleList[j];
+                })) {
                     addNew = false;
                     break;
                 }
@@ -337,13 +345,9 @@ export class CodeCompletionCore {
             if (state) {
                 state.transitions.forEach((outgoing) => {
                     if (outgoing.transitionType === Transition.ATOM) {
-                        if (!outgoing.isEpsilon) {
-                            const list = outgoing.label!.toArray();
-                            if (list.length === 1 && !this.ignoredTokens.has(list[0])) {
-                                result.push(list[0]);
-                                pipeline.push(outgoing.target);
-                            }
-                        } else {
+                        const list = outgoing.label!.toArray();
+                        if (list.length === 1 && !this.ignoredTokens.has(list[0])) {
+                            result.push(list[0]);
                             pipeline.push(outgoing.target);
                         }
                     }
@@ -374,7 +378,7 @@ export class CodeCompletionCore {
             combined.addSet(set.intervals);
         }
 
-        return { sets, isExhaustive, combined };
+        return new FollowSetsHolder(sets, combined, isExhaustive);
     }
 
     /**
@@ -392,7 +396,9 @@ export class CodeCompletionCore {
     private collectFollowSets(s: ATNState, stopState: ATNState, followSets: FollowSetWithPath[], stateStack: ATNState[],
         ruleStack: number[]): boolean {
 
-        if (stateStack.find((x) => { return x === s; })) {
+        if (stateStack.find((x) => {
+            return x === s;
+        })) {
             return true;
         }
         stateStack.push(s);
@@ -405,13 +411,12 @@ export class CodeCompletionCore {
 
         let isExhaustive = true;
         for (const transition of s.transitions) {
-            if (transition.transitionType === Transition.RULE) {
-                const ruleTransition = transition as RuleTransition;
-                if (ruleStack.indexOf(ruleTransition.target.ruleIndex) !== -1) {
+            if (transition instanceof RuleTransition) {
+                if (ruleStack.includes(transition.target.ruleIndex)) {
                     continue;
                 }
 
-                ruleStack.push(ruleTransition.target.ruleIndex);
+                ruleStack.push(transition.target.ruleIndex);
                 const ruleFollowSetsIsExhaustive = this.collectFollowSets(
                     transition.target, stopState, followSets, stateStack, ruleStack);
                 ruleStack.pop();
@@ -420,12 +425,12 @@ export class CodeCompletionCore {
                 // the follow set are non-exhaustive and we should continue processing subsequent transitions post-rule
                 if (!ruleFollowSetsIsExhaustive) {
                     const nextStateFollowSetsIsExhaustive = this.collectFollowSets(
-                        ruleTransition.followState, stopState, followSets, stateStack, ruleStack);
+                        transition.followState, stopState, followSets, stateStack, ruleStack);
                     isExhaustive &&= nextStateFollowSetsIsExhaustive;
                 }
 
-            } else if (transition.transitionType === Transition.PREDICATE) {
-                if (this.checkPredicate(transition as PredicateTransition)) {
+            } else if (transition instanceof PredicateTransition) {
+                if (this.checkPredicate(transition)) {
                     const nextStateFollowSetsIsExhaustive = this.collectFollowSets(
                         transition.target, stopState, followSets, stateStack, ruleStack);
                     isExhaustive &&= nextStateFollowSetsIsExhaustive;
@@ -435,8 +440,7 @@ export class CodeCompletionCore {
                     transition.target, stopState, followSets, stateStack, ruleStack);
                 isExhaustive &&= nextStateFollowSetsIsExhaustive;
             } else if (transition.transitionType === Transition.WILDCARD) {
-                const set = new FollowSetWithPath();
-                set.intervals = IntervalSet.of(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType);
+                const set = new FollowSetWithPath(IntervalSet.of(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType));
                 set.path = ruleStack.slice();
                 followSets.push(set);
             } else {
@@ -445,8 +449,7 @@ export class CodeCompletionCore {
                     if (transition.transitionType === Transition.NOT_SET) {
                         label = label.complement(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType);
                     }
-                    const set = new FollowSetWithPath();
-                    set.intervals = label ?? new IntervalSet();
+                    const set = new FollowSetWithPath(label);
                     set.path = ruleStack.slice();
                     set.following = this.getFollowingTokens(transition);
                     followSets.push(set);
@@ -508,7 +511,7 @@ export class CodeCompletionCore {
 
         let followSets = setsPerState.get(startState.stateNumber);
         if (!followSets) {
-            const stop = this.atn.ruleToStopState[startState.ruleIndex]!;
+            const stop = this.atn.getRuleStopState(startState.ruleIndex);
             followSets = this.determineFollowSets(startState, stop);
             setsPerState.set(startState.stateNumber, followSets);
         }
@@ -621,112 +624,99 @@ export class CodeCompletionCore {
             // We simulate here the same precedence handling as the parser does, which uses hard coded values.
             // For rules that are not left recursive this value is ignored (since there is no precedence transition).
             for (const transition of transitions) {
-                switch (transition.transitionType) {
-                    case Transition.RULE: {
-                        const ruleTransition = transition as RuleTransition;
-                        const endStatus = this.processRule(transition.target as RuleStartState,
-                            currentEntry.tokenListIndex, callStack, ruleTransition.precedence, indentation + 1);
-                        for (const position of endStatus) {
-                            statePipeline.push({
-                                state: (<RuleTransition>transition).followState,
-                                tokenListIndex: position,
-                            });
-                        }
-                        break;
+                if (transition instanceof RuleTransition) {
+                    if (!(transition.target instanceof RuleStartState)) {
+                        throw new Error("Rule transition target is not a rule start state.");
                     }
 
-                    case Transition.PREDICATE: {
-                        if (this.checkPredicate(transition as PredicateTransition)) {
-                            statePipeline.push({
-                                state: transition.target,
-                                tokenListIndex: currentEntry.tokenListIndex,
-                            });
+                    const endStatus = this.processRule(transition.target, currentEntry.tokenListIndex, callStack,
+                        transition.precedence, indentation + 1);
+                    for (const position of endStatus) {
+                        statePipeline.push({
+                            state: transition.followState,
+                            tokenListIndex: position,
+                        });
+                    }
+                } else if (transition instanceof PredicateTransition) {
+                    if (this.checkPredicate(transition)) {
+                        statePipeline.push({
+                            state: transition.target,
+                            tokenListIndex: currentEntry.tokenListIndex,
+                        });
+                    }
+                } else if (transition instanceof PrecedencePredicateTransition) {
+                    if (transition.precedence >= this.precedenceStack[this.precedenceStack.length - 1]) {
+                        statePipeline.push({
+                            state: transition.target,
+                            tokenListIndex: currentEntry.tokenListIndex,
+                        });
+                    }
+                } else if (transition.transitionType === Transition.WILDCARD) {
+                    if (atCaret) {
+                        if (!this.translateStackToRuleIndex(callStack)) {
+                            for (const token of IntervalSet.of(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType)
+                                .toArray()) {
+                                if (!this.ignoredTokens.has(token)) {
+                                    this.candidates.tokens.set(token, []);
+                                }
+                            }
                         }
-                        break;
+                    } else {
+                        statePipeline.push({
+                            state: transition.target,
+                            tokenListIndex: currentEntry.tokenListIndex + 1,
+                        });
+                    }
+                } else {
+                    if (transition.isEpsilon) {
+                        // Jump over simple states with a single outgoing epsilon transition.
+                        statePipeline.push({
+                            state: transition.target,
+                            tokenListIndex: currentEntry.tokenListIndex,
+                        });
+                        continue;
                     }
 
-                    case Transition.PRECEDENCE: {
-                        const predTransition = transition as PrecedencePredicateTransition;
-                        if (predTransition.precedence >= this.precedenceStack[this.precedenceStack.length - 1]) {
-                            statePipeline.push({
-                                state: transition.target,
-                                tokenListIndex: currentEntry.tokenListIndex,
-                            });
+                    let set = transition.label;
+                    if (set && set.length > 0) {
+                        if (transition.transitionType === Transition.NOT_SET) {
+                            set = set.complement(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType);
                         }
 
-                        break;
-                    }
-
-                    case Transition.WILDCARD: {
                         if (atCaret) {
                             if (!this.translateStackToRuleIndex(callStack)) {
-                                for (const token of IntervalSet.of(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType)
-                                    .toArray()) {
-                                    if (!this.ignoredTokens.has(token)) {
-                                        this.candidates.tokens.set(token, []);
+                                const list = set.toArray();
+                                const hasTokenSequence = list.length === 1;
+                                for (const symbol of list) {
+                                    if (!this.ignoredTokens.has(symbol)) {
+                                        if (this.showDebugOutput) {
+                                            console.log("=====> collected: ",
+                                                this.vocabulary.getDisplayName(symbol));
+                                        }
+
+                                        const followingTokens = hasTokenSequence
+                                            ? this.getFollowingTokens(transition)
+                                            : [];
+                                        if (!this.candidates.tokens.has(symbol)) {
+                                            this.candidates.tokens.set(symbol, followingTokens);
+                                        } else {
+                                            this.candidates.tokens.set(
+                                                symbol,
+                                                longestCommonPrefix(followingTokens,
+                                                    this.candidates.tokens.get(symbol)));
+                                        }
                                     }
                                 }
                             }
-                        } else {
+                        } else if (set.contains(currentSymbol)) {
+                            if (this.showDebugOutput) {
+                                console.log("=====> consumed: ", this.vocabulary.getDisplayName(currentSymbol));
+                            }
+
                             statePipeline.push({
                                 state: transition.target,
                                 tokenListIndex: currentEntry.tokenListIndex + 1,
                             });
-                        }
-                        break;
-                    }
-
-                    default: {
-                        if (transition.isEpsilon) {
-                            // Jump over simple states with a single outgoing epsilon transition.
-                            statePipeline.push({
-                                state: transition.target,
-                                tokenListIndex: currentEntry.tokenListIndex,
-                            });
-                            continue;
-                        }
-
-                        let set = transition.label;
-                        if (set && set.length > 0) {
-                            if (transition.transitionType === Transition.NOT_SET) {
-                                set = set.complement(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType);
-                            }
-
-                            if (atCaret) {
-                                if (!this.translateStackToRuleIndex(callStack)) {
-                                    const list = set.toArray();
-                                    const hasTokenSequence = list.length === 1;
-                                    for (const symbol of list) {
-                                        if (!this.ignoredTokens.has(symbol)) {
-                                            if (this.showDebugOutput) {
-                                                console.log("=====> collected: ",
-                                                    this.vocabulary.getDisplayName(symbol));
-                                            }
-
-                                            const followingTokens = hasTokenSequence
-                                                ? this.getFollowingTokens(transition)
-                                                : [];
-                                            if (!this.candidates.tokens.has(symbol)) {
-                                                this.candidates.tokens.set(symbol, followingTokens);
-                                            } else {
-                                                this.candidates.tokens.set(
-                                                    symbol,
-                                                    longestCommonPrefix(followingTokens,
-                                                        this.candidates.tokens.get(symbol)));
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if (set.contains(currentSymbol)) {
-                                if (this.showDebugOutput) {
-                                    console.log("=====> consumed: ", this.vocabulary.getDisplayName(currentSymbol));
-                                }
-
-                                statePipeline.push({
-                                    state: transition.target,
-                                    tokenListIndex: currentEntry.tokenListIndex + 1,
-                                });
-                            }
                         }
                     }
                 }

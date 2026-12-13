@@ -40,10 +40,11 @@ Generated sources are never edited by hand. They live in `tests/generated/` and 
 
 ## Quality gates
 
-- `npm run test` is green and `npm run build` (declarations plus ESM/CJS bundles) must succeed; run both after changes.
+- `npm run check` (native TypeScript 7 over `src` and `tests`), `npm run test` and `npm run build` (declarations plus ESM/CJS bundles) must pass; run them after changes.
+- Type checks and declaration emit use the native TypeScript 7 compiler through `npm run tsc:native`. The `typescript` package stays on the 6.x line because `typescript-eslint` and editors consume its API; do not switch the scripts back to `tsc`.
 - The specs import generated parsers from `tests/generated/`, which is not committed. Run `npm run generate` first when that folder is missing or stale.
 - `npm run eslint` currently reports a pre-existing backlog of findings in `src/` (unused `eslint-disable` directives and rule violations in old code), and `eslint .` also parses the gitignored `lib/` build output when it exists. Lint the files you changed (`npx eslint <files>`) and do not make the result worse: fix findings in code you touch, do not add new `eslint-disable` comments, and never weaken rules to make a gate pass.
-- CI (`.github/workflows/nodejs.yml`) runs `npm ci` and `npm run prepublishOnly`, which is `build`, `generate` and `test` in that order. A change must survive that sequence from a clean checkout.
+- CI (`.github/workflows/nodejs.yml`) runs `npm ci` and `npm run prepublishOnly`, which is `build`, `generate` and `test` in that order, on Node 24 and 26. A change must survive that sequence from a clean checkout.
 
 ## Project conventions
 

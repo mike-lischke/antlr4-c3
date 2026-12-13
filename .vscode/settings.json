@@ -7,6 +7,7 @@
         "npx eslint": true,
         "npx vitest": true,
         "npm run build": true,
+        "npm run check": true,
         "npm run eslint": true,
         "npm run test": true,
         "npm run test-coverage": true,

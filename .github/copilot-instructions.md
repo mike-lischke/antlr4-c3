@@ -20,10 +20,10 @@ Files are created with `create` and changed with `edit`; never delete, move or r
 
 - `index.ts` (repository root) is the public entry point. It re-exports every module in `src/` plus `src/types.ts`; a new public class has to be added there.
 - `package.json` is `"type": "module"` and publishes three artifacts through its `exports` map: `lib/index.mjs` (ESM), `lib/index.cjs` (CJS) and `lib/index.d.ts`.
-- `npm run build` runs `tsc` and then esbuild twice. `tsconfig.json` sets `emitDeclarationOnly`, `outDir: "lib"`, `rootDir: "."` and includes `index.ts` plus `src/**/*.ts` (tests are excluded). The bundles are built from `index.ts` with `--target=esnext --keep-names --packages=external`, so `antlr4ng` stays an external runtime dependency.
+- `npm run build` runs the native TypeScript 7 compiler (`tsc:native`) and then esbuild twice. `tsconfig.json` sets `emitDeclarationOnly`, `outDir: "lib"`, `rootDir: "."` and includes `index.ts` plus `src/**/*.ts` (tests are excluded). The bundles are built from `index.ts` with `--target=esnext --keep-names --packages=external`, so `antlr4ng` stays an external runtime dependency.
 - `antlr4ng` is declared as `dependencies` and pinned to an exact version. The specs import it by package name, which resolves to the installed runtime in `node_modules`, not to a local checkout.
-- Source files import each other with relative paths and the `.js` extension (`./types.js`). Test files import project sources without an extension (`../src/CodeCompletionCore`), because `tests/tsconfig.json` uses `moduleResolution: "node"`. Keep both conventions as they are.
-- `tests/tsconfig.json` is not used by any npm script; `npm run build` type-checks and emits declarations for `src/` only.
+- Source files import each other with relative paths and the `.js` extension (`./types.js`). Test files import project sources without an extension (`../src/CodeCompletionCore`), because `tests/tsconfig.json` uses `moduleResolution: "bundler"`. Keep both conventions as they are.
+- `tests/tsconfig.json` type-checks the specs and is run by `npm run check`; `npm run build` type-checks and emits declarations for `src/` only.
 
 ### Code completion core
 
@@ -101,7 +101,7 @@ Follow `eslint.config.mjs`, `tsconfig.json` and `tests/tsconfig.json`; the rules
 
 - `camelCase` for values, fields, parameters and methods; `PascalCase` for classes, interfaces, enums, enum members, type aliases and type parameters. Properties may also be `UPPER_CASE`.
 - No `any` (`no-explicit-any` is an error). Use `unknown` at boundaries and narrow it.
-- `strictNullChecks` and `noImplicitAny` are on for `src` and `tests`; `noImplicitOverride` is on for `src` and off for `tests`. `strict` is not set, so do not assume other strict checks.
+- `strictNullChecks` and `noImplicitAny` are on for `src` and `tests`; `noImplicitOverride` is on for `src` and off for `tests`. `strict` is not set, but the native TypeScript 7 compiler enforces strict property initialization, so fields need an initializer or a constructor assignment.
 - Nullability follows the existing API: keep `undefined` and `null` as the declarations define them and do not paper over real bugs with `??`, `||` fallbacks or non-null assertions. The linter allows `!` (`no-non-null-assertion` is off), but use it only where the surrounding code guarantees a value.
 - Avoid casts to silence the compiler; narrow with `instanceof` or an explicit guard instead.
 
@@ -116,6 +116,7 @@ Follow `eslint.config.mjs`, `tsconfig.json` and `tests/tsconfig.json`; the rules
 ## Testing
 
 - Framework: Vitest (`npm run test` runs `vitest run --no-watch --no-coverage`; config `vitest.config.ts` with `environment: "node"`, `isolate: false`, `pool: "threads"`). Specs are named `*.spec.ts` and live in `tests/`.
+- `npm run check` type-checks `src` (`tsconfig.json`) and `tests` (`tests/tsconfig.json`) with the native compiler; keep it green.
 - `isolate: false` means modules and static state are shared between spec files. In particular `CodeCompletionCore.followSetsByATN` persists for the whole run; reset anything a test depends on and never rely on spec order.
 - The specs import generated parsers from `tests/generated/` (gitignored). If that folder is missing or a grammar changed, run `npm run generate`; `npm run test` does not generate.
 - `npm run generate` runs `antlr-ng` with `-Dlanguage=TypeScript -l false -o tests/generated --exact-output-dir` for the hard-coded grammar list `tests/CPP14.g4 tests/Expr.g4 tests/Whitebox.g4`. Adding a grammar means extending that script.
@@ -132,6 +133,7 @@ Follow `eslint.config.mjs`, `tsconfig.json` and `tests/tsconfig.json`; the rules
 | Purpose | Command |
 |---------|---------|
 | Install dependencies | `npm i` |
+| Type check (native TypeScript 7, src and tests) | `npm run check` |
 | Build declarations and bundles | `npm run build` |
 | Lint (ESLint over the repository, generated folders ignored) | `npm run eslint` |
 | Unit tests | `npm run test` |
@@ -139,7 +141,9 @@ Follow `eslint.config.mjs`, `tsconfig.json` and `tests/tsconfig.json`; the rules
 | Generate test parsers | `npm run generate` |
 | Release pipeline (build, generate, test) | `npm run prepublishOnly` |
 
-CI (`.github/workflows/nodejs.yml`) runs `npm ci` and `npm run prepublishOnly` on Node 21 and 22 and ignores changes under `ports/`. The port workflows (`maven.yml`, `cmake.yml`, `dart.yml`) build and test `ports/` and are independent of the npm scripts.
+CI (`.github/workflows/nodejs.yml`) runs `npm ci` and `npm run prepublishOnly` on Node 24 and 26 and ignores changes under `ports/`. The port workflows (`maven.yml`, `cmake.yml`, `dart.yml`) build and test `ports/` and are independent of the npm scripts.
+
+The executed JavaScript comes from esbuild, so a TypeScript upgrade influences type checks and declaration emit only. `npm run tsc:native` runs the compiler from the `typescript-native` alias (`npm:typescript@7`); the `typescript` 6.x package is only there for `typescript-eslint` and the editor.
 
 `npm run test` is green and `npm run build` must succeed. ESLint is not clean yet: `src/` carries a pre-existing backlog of rule violations and unused `eslint-disable` directives, and `eslint .` also parses the gitignored `lib/` output when a build exists. Lint the files you changed (`npx eslint <files>`), fix findings in code you touch, and never add suppressions or ignore patterns to make the output look better.
 

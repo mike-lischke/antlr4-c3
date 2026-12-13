@@ -12,7 +12,8 @@ export class FundamentalType implements IType {
     public static readonly stringType = new FundamentalType("string", TypeKind.String, ReferenceKind.Instance);
     public static readonly boolType = new FundamentalType("bool", TypeKind.Boolean, ReferenceKind.Instance);
 
-    public name: string;
+    /** Fundamental types are shared singletons, so their names must not be changed. */
+    public readonly name: string;
 
     private typeKind: TypeKind;
     private referenceKind: ReferenceKind;
