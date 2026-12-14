@@ -2,33 +2,29 @@
 <h1 align="center"> Antlr4 Code Completion Core </h1>
 
 <p align="center">
-  <a title="Pub" href="https://pub.dev/packages/antlr4_c3" >
+  <a title="Pub" href="https://pub.dev/packages/antlr4_c3">
       <img src="https://img.shields.io/badge/Pub-v1.x-red?style=popout" />
   </a>
 </p>
 
 <p align="center">
-  中文丨
-  <a title="English" 
-    href="https://github.com/CorvusYe/antlr4-c3/tree/main/ports/dart/README-EN.md">
-    English
-  </a>
+  <a title="中文" href="README-ZH.md">中文</a> | English
 </p>
 
-这是antlr4-c3库的Dart版本。翻译自：[antlr4-c3 java](https://github.com/Strumenta/antlr4-c3-java)
+This is the Dart version of the antlr4-c3 library. Translated from: [antlr4-c3 java](https://github.com/Strumenta/antlr4-c3-java)
 
-## 用法
+## Usage
 
-编写或者获取一个antlr4的语法文件，然后使用antlr4生成Dart代码。
+Write or obtain an antlr4 grammar file, then use antlr4 to generate Dart code.
 
 ```shell
-# Expr.g4 为 antlr4 语法文件，可以自己编写或者从网上获取
-# 4.13.2 由 pubspec.yaml 中的 antlr4 版本决定
-# ../example/gen 为生成的代码目录，请根据实际情况修改
+# Expr.g4 is an antlr4 grammar file, which you can write yourself or obtain from the internet
+# 4.13.2 is determined by the antlr4 version in pubspec.yaml
+# ../example/gen is the directory for the generated code, please modify according to your actual situation
 antlr4 -v 4.13.2 -Dlanguage=Dart Expr.g4 -o ../example/gen
 ```
 
-然后在你的代码中使用生成的代码。
+Then use the generated code in your project.
 
 ```dart
 import 'dart:math';
@@ -56,10 +52,9 @@ void main() {
 }
 ```
 
+## License
 
-## 开源协议
-
-antlr4_c3 使用 MIT 协议。
+antlr4_c3 is licensed under the MIT License.
 
 
 
