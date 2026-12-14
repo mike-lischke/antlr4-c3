@@ -72,7 +72,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             this.candidates.Tokens.Clear();
             this.statesProcessed = 0;
 
-            this.tokenStartIndex = context != null ? context.start.TokenIndex : 0;
+            this.tokenStartIndex = context != null ? context.Start.TokenIndex : 0;
             var tokenStream = this.parser.InputStream as ITokenStream;
 
             var currentIndex = tokenStream.Index;
@@ -82,10 +82,10 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
 
             while (true)
             {
-                var token = tokenStream.Lt(offset++);
+                var token = tokenStream.LT(offset++);
                 this.tokens.Add(token);
 
-                if (token.TokenIndex >= caretTokenIndex || token.Type == TokenConstants.Eof)
+                if (token.TokenIndex >= caretTokenIndex || token.Type == TokenConstants.EOF)
                 {
                     break;
                 }
@@ -124,7 +124,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                 var startOffset = this.tokens[startToken].StartIndex;
                 int endOffset;
 
-                if (this.tokens[endToken].Type == TokenConstants.Eof)
+                if (this.tokens[endToken].Type == TokenConstants.EOF)
                 {
                     // if last token is EOF, include trailing whitespace
                     endOffset = this.tokens[endToken].StartIndex;
@@ -216,9 +216,10 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                 var state = pipeline.Last();
                 pipeline.RemoveLast();
 
-                foreach (var transition in state.Transitions)
+                for (var i = 0; i < state.NumberOfTransitions; ++i)
                 {
-                    if (transition.TransitionType == TransitionType.Atom)
+                    var transition = state.Transition(i);
+                    if (transition.TransitionType == TransitionType.ATOM)
                     {
                         if (!transition.IsEpsilon)
                         {
@@ -290,9 +291,10 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             }
 
             var isExhaustive = true;
-            foreach (var transition in startState.Transitions)
+            for (var i = 0; i < startState.NumberOfTransitions; ++i)
             {
-                if (transition.TransitionType == TransitionType.Rule)
+                var transition = startState.Transition(i);
+                if (transition.TransitionType == TransitionType.RULE)
                 {
                     var ruleTransition = (RuleTransition)transition;
                     if (ruleStack.Contains(ruleTransition.target.ruleIndex))
@@ -314,7 +316,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                         isExhaustive &= nextStateFollowSetsIsExhaustive;
                     }
                 }
-                else if (transition.TransitionType == TransitionType.Predicate)
+                else if (transition.TransitionType == TransitionType.PREDICATE)
                 {
                     if (this.CheckPredicate((PredicateTransition)transition))
                     {
@@ -329,7 +331,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                         followSets, stateStack, ruleStack);
                     isExhaustive &= nextStateFollowSetsIsExhaustive;
                 }
-                else if (transition.TransitionType == TransitionType.Wildcard)
+                else if (transition.TransitionType == TransitionType.WILDCARD)
                 {
                     var set = new FollowSetWithPath
                     {
@@ -344,7 +346,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                     var label = transition.Label;
                     if (label != null && label.Count > 0)
                     {
-                        if (transition.TransitionType == TransitionType.NotSet)
+                        if (transition.TransitionType == TransitionType.NOT_SET)
                         {
                             label = label.Complement(IntervalSet.Of(TokenConstants.MinUserTokenType, this.atn.maxTokenType));
                         }
@@ -514,12 +516,12 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                         break;
                 }
 
-                var transitions = currentEntry.State.Transitions;
-                foreach (var transition in transitions)
+                for (var i = 0; i < currentEntry.State.NumberOfTransitions; ++i)
                 {
+                    var transition = currentEntry.State.Transition(i);
                     switch (transition.TransitionType)
                     {
-                        case TransitionType.Rule:
+                        case TransitionType.RULE:
                         {
                             var endStatus = this.ProcessRule(transition.target, currentEntry.TokenIndex, callStack, indentation);
                             foreach (var position in endStatus)
@@ -529,7 +531,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                             break;
                         }
 
-                        case TransitionType.Predicate:
+                        case TransitionType.PREDICATE:
                         {
                             if (this.CheckPredicate((PredicateTransition)transition))
                             {
@@ -538,7 +540,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                             break;
                         }
 
-                        case TransitionType.Wildcard:
+                        case TransitionType.WILDCARD:
                         {
                             if (atCaret)
                             {
@@ -572,7 +574,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                             var set = transition.Label;
                             if (set != null && set.Count > 0)
                             {
-                                if (transition.TransitionType == TransitionType.NotSet)
+                                if (transition.TransitionType == TransitionType.NOT_SET)
                                 {
                                     set = set.Complement(IntervalSet.Of(TokenConstants.MinUserTokenType, this.atn.maxTokenType));
                                 }

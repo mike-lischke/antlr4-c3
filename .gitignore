@@ -42,8 +42,13 @@ jspm_packages
 
 # Generated files
 /ports/java/target/
+/ports/c#/**/bin/
+/ports/c#/**/obj/
 /tests/generated/
 /demo/generated/
+
+# Local tool caches
+/.tools/
 
 # Demo build output
 /demo/dist/

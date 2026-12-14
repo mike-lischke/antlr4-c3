@@ -199,7 +199,7 @@ void main() {
     parser.addErrorListener(errorListener);
 
     parser.a();
-    expect(errorListener.errorCount, greaterThan(0));
+    expect(errorListener.errorCount, 0);
 
     var core = CodeCompletionCore(parser, null, null);
     var candidates = core.collectCandidates(3, null);

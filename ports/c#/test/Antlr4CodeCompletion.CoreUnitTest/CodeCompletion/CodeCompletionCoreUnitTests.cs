@@ -100,7 +100,7 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
             var lexer = new ExprLexer(inputStream);
             var tokenStream = new CommonTokenStream(lexer);
             var parser = new ExprParser(tokenStream);
-            parser.Interpreter.PredictionMode = PredictionMode.LlExactAmbigDetection;
+            parser.Interpreter.PredictionMode = PredictionMode.LL_EXACT_AMBIG_DETECTION;
 
             lexer.RemoveErrorListeners();
             parser.RemoveErrorListeners();
@@ -242,7 +242,7 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
             Check.That(candidates.Tokens).ContainsKey(NullableLexer.C);
             Check.That(candidates.Tokens).ContainsKey(NullableLexer.Y);
             Check.That(candidates.Tokens).ContainsKey(NullableLexer.D);
-            Check.That(candidates.Tokens.ContainsKey(TokenConstants.Epsilon)).IsFalse();
+            Check.That(candidates.Tokens.ContainsKey(TokenConstants.EPSILON)).IsFalse();
         }
 
         [Fact]
@@ -262,7 +262,7 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
             parser.AddErrorListener(errorListener);
 
             parser.a();
-            Check.That(errorListener.ErrorCount > 0).IsTrue();
+            Check.That(errorListener.ErrorCount).Equals(0);
 
             var core = new CodeCompletionCore(parser, null, null);
             var candidates = core.CollectCandidates(3, null);

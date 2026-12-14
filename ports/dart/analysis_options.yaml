@@ -13,6 +13,11 @@
 
 include: package:lints/recommended.yaml
 
+analyzer:
+  exclude:
+    - example/gen/**
+    - test/gen/**
+
 # Uncomment the following section to specify additional rules.
 
 # linter:
