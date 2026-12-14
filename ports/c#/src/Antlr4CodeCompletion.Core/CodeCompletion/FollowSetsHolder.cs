@@ -20,13 +20,15 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
         internal IntervalSet Combined { get; set; }
         internal IList<FollowSetWithPath> Sets { get; set; }
         internal bool IsExhaustive { get; set; }
+        internal bool DependsOnPredicates { get; set; }
 
         public override bool Equals(object obj) => this.Equals(obj as FollowSetsHolder);
 
         public bool Equals(FollowSetsHolder other) => other != null &&
                    EqualityComparer<IntervalSet>.Default.Equals(this.Combined, other.Combined) &&
                    EqualityComparer<IList<FollowSetWithPath>>.Default.Equals(this.Sets, other.Sets) &&
-                   this.IsExhaustive == other.IsExhaustive;
+                   this.IsExhaustive == other.IsExhaustive &&
+                   this.DependsOnPredicates == other.DependsOnPredicates;
 
         public override int GetHashCode()
         {
@@ -34,6 +36,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             hashCode = (hashCode * -1521134295) + EqualityComparer<IntervalSet>.Default.GetHashCode(this.Combined);
             hashCode = (hashCode * -1521134295) + EqualityComparer<IList<FollowSetWithPath>>.Default.GetHashCode(this.Sets);
             hashCode = (hashCode * -1521134295) + this.IsExhaustive.GetHashCode();
+            hashCode = (hashCode * -1521134295) + this.DependsOnPredicates.GetHashCode();
             return hashCode;
         }
     }

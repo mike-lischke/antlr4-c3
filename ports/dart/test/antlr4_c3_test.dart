@@ -14,6 +14,8 @@ import '../example/gen/ExprLexer.dart';
 import '../example/gen/ExprParser.dart';
 import 'gen/NullableLexer.dart';
 import 'gen/NullableParser.dart';
+import 'gen/PredicateLexer.dart';
+import 'gen/PredicateParser.dart';
 
 class CountingErrorListener extends BaseErrorListener {
   int errorCount = 0;
@@ -225,5 +227,31 @@ void main() {
 
     expect(candidates.tokens.length, 1);
     expect(candidates.tokens.containsKey(ExprLexer.TOKEN_EQUAL), isTrue);
+  });
+
+  test('predicateFollowSetsTest', () {
+    var lexer = PredicateLexer(InputStream.fromString(''));
+    var tokens = CommonTokenStream(lexer);
+    var parser = PredicateParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+    parser.allowLorem = true;
+    var ctx = parser.rule36();
+
+    var core = CodeCompletionCore(parser, null, null);
+    var candidates = core.collectCandidates(0, ctx);
+
+    expect(candidates.tokens.length, 2);
+    expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_LOREM), isTrue);
+    expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_IPSUM), isTrue);
+
+    // The follow set of the rule must not be reused from the previous run, since the predicate changed.
+    parser.allowLorem = false;
+    candidates = core.collectCandidates(0, ctx);
+
+    expect(candidates.tokens.length, 1);
+    expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_LOREM), isFalse);
+    expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_IPSUM), isTrue);
   });
 }

@@ -19,6 +19,8 @@ import { CPP14Parser } from "./generated/CPP14Parser";
 import { CPP14Lexer } from "./generated/CPP14Lexer";
 import { WhiteboxParser } from "./generated/WhiteboxParser";
 import { WhiteboxLexer } from "./generated/WhiteboxLexer";
+import { PredicateParser } from "./generated/PredicateParser";
+import { PredicateLexer } from "./generated/PredicateLexer";
 
 import { ExprLexer } from "./generated/ExprLexer";
 import { ExprParser } from "./generated/ExprParser";
@@ -295,6 +297,32 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.has(WhiteboxLexer.SIT)).toEqual(true);
             expect(candidates.tokens.has(WhiteboxLexer.IPSUM)).toEqual(true);
             expect(candidates.tokens.has(WhiteboxLexer.AMET)).toEqual(true);
+        });
+    });
+
+    describe("Predicate grammar tests:", () => {
+        it("Recomputes follow sets that depend on semantic predicates", () => {
+            const inputStream = CharStream.fromString("");
+            const lexer = new PredicateLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new PredicateParser(tokenStream);
+            parser.removeErrorListeners();
+            parser.allowLorem = true;
+            const ctx = parser.rule36();
+
+            const core = new CodeCompletionCore(parser);
+            let candidates = core.collectCandidates(0, ctx); // caret on EOF
+            expect(candidates.tokens.size).toEqual(2);
+            expect(candidates.tokens.has(PredicateLexer.LOREM)).toEqual(true);
+            expect(candidates.tokens.has(PredicateLexer.IPSUM)).toEqual(true);
+
+            // The follow set of the rule must not be reused from the previous run, since the predicate changed.
+            parser.allowLorem = false;
+            candidates = core.collectCandidates(0, ctx);
+            expect(candidates.tokens.size).toEqual(1);
+            expect(candidates.tokens.has(PredicateLexer.LOREM)).toEqual(false);
+            expect(candidates.tokens.has(PredicateLexer.IPSUM)).toEqual(true);
         });
     });
 

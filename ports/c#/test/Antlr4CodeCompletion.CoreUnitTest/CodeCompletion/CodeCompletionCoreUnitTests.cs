@@ -293,5 +293,35 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
             Check.That(candidates.Tokens).HasSize(1);
             Check.That(candidates.Tokens).ContainsKey(ExprLexer.EQUAL);
         }
+
+        [Fact]
+        public void Completion_PredicateFollowSets()
+        {
+            var input = "";
+            var inputStream = new AntlrInputStream(input);
+            var lexer = new PredicateLexer(inputStream);
+            var tokenStream = new CommonTokenStream(lexer);
+            var parser = new PredicateParser(tokenStream);
+
+            lexer.RemoveErrorListeners();
+            parser.RemoveErrorListeners();
+            parser.allowLorem = true;
+            var ctx = parser.rule36();
+
+            var core = new CodeCompletionCore(parser, null, null);
+            var candidates = core.CollectCandidates(0, ctx);
+
+            Check.That(candidates.Tokens).HasSize(2);
+            Check.That(candidates.Tokens).ContainsKey(PredicateLexer.LOREM);
+            Check.That(candidates.Tokens).ContainsKey(PredicateLexer.IPSUM);
+
+            // The follow set of the rule must not be reused from the previous run, since the predicate changed.
+            parser.allowLorem = false;
+            candidates = core.CollectCandidates(0, ctx);
+
+            Check.That(candidates.Tokens).HasSize(1);
+            Check.That(candidates.Tokens.ContainsKey(PredicateLexer.LOREM)).IsFalse();
+            Check.That(candidates.Tokens).ContainsKey(PredicateLexer.IPSUM);
+        }
     }
 }

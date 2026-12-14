@@ -77,9 +77,12 @@ class FollowSetWithPath {
  * exhaustive (false if subsequent yet-unprocessed rules could add further tokens to the follow set, true otherwise).
  * This data is static in nature (because the used ATN states are part of a static struct: the ATN).
  * Hence it can be shared between all C3 instances, however it depends on the actual parser class (type).
+ * Follow sets that depend on a semantic predicate must not be shared between collection runs, since the predicate
+ * can evaluate differently in a later run.
  */
 class FollowSetsHolder {
-    public constructor(public sets: FollowSetWithPath[], public combined: IntervalSet, public isExhaustive: boolean) {
+    public constructor(public sets: FollowSetWithPath[], public combined: IntervalSet, public isExhaustive: boolean,
+        public dependsOnPredicates: boolean) {
     }
 }
 
@@ -169,6 +172,15 @@ export class CodeCompletionCore {
      */
     private shortcutMap = new Map<number, Map<number, RuleEndStatus>>();
 
+    /**
+     * Follow sets which depend on semantic predicates. They are only valid for the current collection run and are
+     * cleared at the start of the next one.
+     */
+    private runFollowSets = new Map<number, FollowSetsHolder>();
+
+    /** Set while collecting follow sets if a semantic predicate was evaluated. */
+    private followSetsUsePredicates = false;
+
     /** The collected candidates (rules and tokens). */
     private candidates: CandidatesCollection = new CandidatesCollection();
 
@@ -199,6 +211,7 @@ export class CodeCompletionCore {
         this.resetCancellation(options);
 
         this.shortcutMap.clear();
+        this.runFollowSets.clear();
         this.candidates.rules.clear();
         this.candidates.tokens.clear();
         this.statesProcessed = 0;
@@ -446,6 +459,7 @@ export class CodeCompletionCore {
         const sets: FollowSetWithPath[] = [];
         const stateStack: ATNState[] = [];
         const ruleStack: number[] = [];
+        this.followSetsUsePredicates = false;
         const isExhaustive = this.collectFollowSets(start, stop, sets, stateStack, ruleStack);
 
         // Sets are split by path to allow translating them to preferred rules. But for quick hit tests
@@ -455,7 +469,7 @@ export class CodeCompletionCore {
             combined.addSet(set.intervals);
         }
 
-        return new FollowSetsHolder(sets, combined, isExhaustive);
+        return new FollowSetsHolder(sets, combined, isExhaustive, this.followSetsUsePredicates);
     }
 
     /**
@@ -507,6 +521,7 @@ export class CodeCompletionCore {
                 }
 
             } else if (transition instanceof PredicateTransition) {
+                this.followSetsUsePredicates = true;
                 if (this.checkPredicate(transition)) {
                     const nextStateFollowSetsIsExhaustive = this.collectFollowSets(
                         transition.target, stopState, followSets, stateStack, ruleStack);
@@ -593,9 +608,16 @@ export class CodeCompletionCore {
 
         let followSets = setsPerState.get(startState.stateNumber);
         if (!followSets) {
-            const stop = this.atn.getRuleStopState(startState.ruleIndex);
-            followSets = this.determineFollowSets(startState, stop);
-            setsPerState.set(startState.stateNumber, followSets);
+            followSets = this.runFollowSets.get(startState.stateNumber);
+            if (!followSets) {
+                const stop = this.atn.getRuleStopState(startState.ruleIndex);
+                followSets = this.determineFollowSets(startState, stop);
+                if (followSets.dependsOnPredicates) {
+                    this.runFollowSets.set(startState.stateNumber, followSets);
+                } else {
+                    setsPerState.set(startState.stateNumber, followSets);
+                }
+            }
         }
 
         // Get the token index where our rule starts from our (possibly filtered) token list

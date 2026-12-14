@@ -99,6 +99,7 @@ CandidatesCollection CodeCompletionCore::collectCandidates(
   timeoutStart = std::chrono::steady_clock::now();
 
   shortcutMap.clear();
+  runFollowSets.clear();
   candidates.rules.clear();
   candidates.tokens.clear();
   candidates.isCancelled = false;
@@ -313,6 +314,7 @@ CodeCompletionCore::FollowSetsHolder CodeCompletionCore::determineFollowSets(
   std::vector<FollowSetWithPath> sets = {};
   std::vector<antlr4::atn::ATNState*> stateStack = {};
   std::vector<size_t> ruleStack = {};
+  followSetsUsePredicates = false;
   const bool isExhaustive = collectFollowSets(start, stop, sets, stateStack, ruleStack);
 
   // Sets are split by path to allow translating them to preferred rules. But
@@ -327,6 +329,7 @@ CodeCompletionCore::FollowSetsHolder CodeCompletionCore::determineFollowSets(
       .sets = sets,
       .combined = combined,
       .isExhaustive = isExhaustive,
+      .dependsOnPredicates = followSetsUsePredicates,
   };
 }
 
@@ -387,6 +390,7 @@ bool CodeCompletionCore::collectFollowSets(  // NOLINT
       }
 
     } else if (transition->getTransitionType() == antlr4::atn::TransitionType::PREDICATE) {
+      followSetsUsePredicates = true;
       if (checkPredicate(dynamic_cast<const antlr4::atn::PredicateTransition*>(transition))) {
         const bool nextStateFollowSetsIsExhaustive =
             collectFollowSets(transition->target, stopState, followSets, stateStack, ruleStack);
@@ -481,12 +485,26 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
   //    course when invoking code completion multiple times.
   FollowSetsPerState& setsPerState = followSetsByATN[typeid(parser)];
 
-  if (!setsPerState.contains(startState->stateNumber)) {
-    antlr4::atn::RuleStopState* stop = atn->ruleToStopState[startState->ruleIndex];
-    setsPerState[startState->stateNumber] = determineFollowSets(startState, stop);
+  const FollowSetsHolder* followSets = nullptr;
+  const auto setsIterator = setsPerState.find(startState->stateNumber);
+  if (setsIterator != setsPerState.end()) {
+    followSets = &setsIterator->second;
+  } else {
+    const auto runIterator = runFollowSets.find(startState->stateNumber);
+    if (runIterator != runFollowSets.end()) {
+      followSets = &runIterator->second;
+    } else {
+      antlr4::atn::RuleStopState* stop = atn->ruleToStopState[startState->ruleIndex];
+      FollowSetsHolder holder = determineFollowSets(startState, stop);
+      if (holder.dependsOnPredicates) {
+        followSets =
+            &runFollowSets.emplace(startState->stateNumber, std::move(holder)).first->second;
+      } else {
+        followSets =
+            &setsPerState.emplace(startState->stateNumber, std::move(holder)).first->second;
+      }
+    }
   }
-
-  const FollowSetsHolder& followSets = setsPerState[startState->stateNumber];
 
   // Get the token index where our rule starts from our (possibly filtered)
   // token list
@@ -505,7 +523,7 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
     } else {
       // Convert all follow sets to either single symbols or their associated
       // preferred rule and add the result to our candidates list.
-      for (const FollowSetWithPath& set : followSets.sets) {
+      for (const FollowSetWithPath& set : followSets->sets) {
         RuleWithStartTokenList fullPath = callStack;
 
         // Rules derived from our followSet will always start at the same token
@@ -537,7 +555,7 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
       }
     }
 
-    if (!followSets.isExhaustive) {
+    if (!followSets->isExhaustive) {
       // If we're at the caret but the follow sets is non-exhaustive (empty or
       // all tokens are optional), we should continue to collect tokens
       // following this rule
@@ -553,7 +571,7 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
   // (epsilon transition) or if the current input symbol will be matched
   // somewhere after this entry point. Otherwise stop here.
   const size_t currentSymbol = tokens[tokenListIndex]->getType();
-  if (followSets.isExhaustive && !followSets.combined.contains(currentSymbol)) {
+  if (followSets->isExhaustive && !followSets->combined.contains(currentSymbol)) {
     callStack.pop_back();
 
     return result;

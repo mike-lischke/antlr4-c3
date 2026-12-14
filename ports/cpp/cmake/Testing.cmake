@@ -9,8 +9,13 @@ macro(define_grammar_test grammar)
         ${CMAKE_CURRENT_LIST_DIR}/../../../..
     )
 
+    set(ANTLR4C3_GRAMMAR ${ANTLR4C3_TS_PROJECT_ROOT}/tests/${grammar})
+    if (EXISTS ${CMAKE_CURRENT_LIST_DIR}/${grammar})
+        set(ANTLR4C3_GRAMMAR ${CMAKE_CURRENT_LIST_DIR}/${grammar})
+    endif()
+
     configure_file(
-        ${ANTLR4C3_TS_PROJECT_ROOT}/tests/${grammar}
+        ${ANTLR4C3_GRAMMAR}
         ${CMAKE_CURRENT_BINARY_DIR}/${grammar}
         COPYONLY
     )

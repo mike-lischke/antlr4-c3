@@ -13,6 +13,7 @@ set -e
 TESTS="
 whitebox
 expr
+predicate
 cpp14
 "
 

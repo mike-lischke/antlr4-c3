@@ -34,6 +34,8 @@ class CodeCompletionCore {
   int statesProcessed = 0;
 
   final Map<int, Map<int, Set<int>>> shortcutMap = {};
+  final Map<int, FollowSetsHolder> runFollowSets = {};
+  bool followSetsUsePredicates = false;
   final CandidatesCollection candidates = CandidatesCollection();
 
   static final Map<String, Map<int, FollowSetsHolder>> followSetsByATN = {};
@@ -65,6 +67,7 @@ class CodeCompletionCore {
   CandidatesCollection collectCandidates(
       int caretTokenIndex, ParserRuleContext? context) {
     shortcutMap.clear();
+    runFollowSets.clear();
     candidates.rules.clear();
     candidates.tokens.clear();
     statesProcessed = 0;
@@ -202,6 +205,7 @@ class CodeCompletionCore {
     List<FollowSetWithPath> sets = [];
     List<ATNState> stateStack = [];
     List<int> ruleStack = [];
+    followSetsUsePredicates = false;
     bool isExhaustive = collectFollowSets(start, stop, sets, stateStack, ruleStack);
 
     // Sets are split by path to allow translating them to preferred rules. But for quick hit tests
@@ -215,6 +219,7 @@ class CodeCompletionCore {
     holder.sets = sets;
     holder.combined = combined;
     holder.isExhaustive = isExhaustive;
+    holder.dependsOnPredicates = followSetsUsePredicates;
     return holder;
   }
 
@@ -254,6 +259,7 @@ class CodeCompletionCore {
           isExhaustive = isExhaustive && nextStateFollowSetsIsExhaustive;
         }
       } else if (transition.type == TransitionType.PREDICATE) {
+        followSetsUsePredicates = true;
         if (checkPredicate(transition as PredicateTransition)) {
           bool nextStateFollowSetsIsExhaustive = collectFollowSets(
               transition.target, stopState, followSets, stateStack, ruleStack);
@@ -316,9 +322,16 @@ class CodeCompletionCore {
 
     FollowSetsHolder? followSets = setsPerState[startState.stateNumber];
     if (followSets == null) {
-      RuleStopState stop = atn.ruleToStopState[startState.ruleIndex];
-      followSets = determineFollowSets(startState, stop);
-      setsPerState[startState.stateNumber] = followSets;
+      followSets = runFollowSets[startState.stateNumber];
+      if (followSets == null) {
+        RuleStopState stop = atn.ruleToStopState[startState.ruleIndex];
+        followSets = determineFollowSets(startState, stop);
+        if (followSets.dependsOnPredicates) {
+          runFollowSets[startState.stateNumber] = followSets;
+        } else {
+          setsPerState[startState.stateNumber] = followSets;
+        }
+      }
     }
 
     callStack.add(startState.ruleIndex);
@@ -598,6 +611,7 @@ class FollowSetsHolder {
   late List<FollowSetWithPath> sets;
   late IntervalSet combined;
   late bool isExhaustive;
+  late bool dependsOnPredicates;
 }
 
 class PipelineEntry {

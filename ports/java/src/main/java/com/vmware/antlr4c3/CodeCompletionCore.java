@@ -54,6 +54,13 @@ public class CodeCompletionCore {
     private int statesProcessed = 0;
 
     private Map<Integer, Map<Integer, Set<Integer>>> shortcutMap = new HashMap<>();
+
+    // Follow sets which depend on semantic predicates. They are only valid for the current collection run.
+    private Map<Integer, FollowSetsHolder> runFollowSets = new HashMap<>();
+
+    // Set while collecting follow sets if a semantic predicate was evaluated.
+    private boolean followSetsUsePredicates = false;
+
     private CandidatesCollection candidates = new CandidatesCollection();
 
     public CodeCompletionCore(Parser parser) {
@@ -65,6 +72,7 @@ public class CodeCompletionCore {
 
     public CandidatesCollection collectCandidates(int caretTokenIndex, ParserRuleContext context) {
         shortcutMap.clear();
+        runFollowSets.clear();
         candidates.rules.clear();
         candidates.tokens.clear();
         statesProcessed = 0;
@@ -230,6 +238,7 @@ public class CodeCompletionCore {
         List<FollowSetWithPath> sets = new ArrayList<>();
         Stack<ATNState> stateStack = new Stack<>();
         Stack<Integer> ruleStack = new Stack<>();
+        followSetsUsePredicates = false;
         boolean isExhaustive = collectFollowSets(start, stop, sets, stateStack, ruleStack);
 
         IntervalSet combined = new IntervalSet();
@@ -237,7 +246,7 @@ public class CodeCompletionCore {
             combined.addAll(set.intervals);
         }
 
-        return new FollowSetsHolder(sets, combined, isExhaustive);
+        return new FollowSetsHolder(sets, combined, isExhaustive, followSetsUsePredicates);
     }
 
     private boolean collectFollowSets(ATNState s, ATNState stopState, List<FollowSetWithPath> followSets,
@@ -272,6 +281,7 @@ public class CodeCompletionCore {
                 }
 
             } else if (transition.getSerializationType() == Transition.PREDICATE) {
+                followSetsUsePredicates = true;
                 if (checkPredicate((PredicateTransition) transition)) {
                     boolean nextStateFollowSetsIsExhaustive = collectFollowSets(
                             transition.target, stopState, followSets, stateStack, ruleStack);
@@ -324,9 +334,16 @@ public class CodeCompletionCore {
 
         FollowSetsHolder followSets = setsPerState.get(startState.stateNumber);
         if (followSets == null) {
-            RuleStopState stop = atn.ruleToStopState[startState.ruleIndex];
-            followSets = determineFollowSets(startState, stop);
-            setsPerState.put(startState.stateNumber, followSets);
+            followSets = runFollowSets.get(startState.stateNumber);
+            if (followSets == null) {
+                RuleStopState stop = atn.ruleToStopState[startState.ruleIndex];
+                followSets = determineFollowSets(startState, stop);
+                if (followSets.dependsOnPredicates) {
+                    runFollowSets.put(startState.stateNumber, followSets);
+                } else {
+                    setsPerState.put(startState.stateNumber, followSets);
+                }
+            }
         }
 
         int startTokenIndex = tokens.get(tokenListIndex).getTokenIndex();
@@ -618,11 +635,14 @@ public class CodeCompletionCore {
         public List<FollowSetWithPath> sets;
         public IntervalSet combined;
         public boolean isExhaustive;
+        public boolean dependsOnPredicates;
 
-        public FollowSetsHolder(List<FollowSetWithPath> sets, IntervalSet combined, boolean isExhaustive) {
+        public FollowSetsHolder(List<FollowSetWithPath> sets, IntervalSet combined, boolean isExhaustive,
+                boolean dependsOnPredicates) {
             this.sets = sets;
             this.combined = combined;
             this.isExhaustive = isExhaustive;
+            this.dependsOnPredicates = dependsOnPredicates;
         }
     }
 

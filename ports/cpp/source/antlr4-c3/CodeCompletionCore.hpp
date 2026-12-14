@@ -141,6 +141,7 @@ private:
     std::vector<FollowSetWithPath> sets;
     antlr4::misc::IntervalSet combined;
     bool isExhaustive;
+    bool dependsOnPredicates;
   };
 
   using FollowSetsPerState = std::unordered_map<size_t, FollowSetsHolder>;
@@ -211,6 +212,15 @@ private:
    * always produce the same output positions.
    */
   std::unordered_map<size_t, std::unordered_map<size_t, RuleEndStatus>> shortcutMap;
+
+  /**
+   * Follow sets which depend on semantic predicates. They are only valid for
+   * the current collection run.
+   */
+  std::unordered_map<size_t, FollowSetsHolder> runFollowSets;
+
+  /** Set while collecting follow sets if a semantic predicate was evaluated. */
+  bool followSetsUsePredicates = false;
 
   /** The collected candidates (rules and tokens). */
   c3::CandidatesCollection candidates;

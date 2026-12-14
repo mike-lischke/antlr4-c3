@@ -34,6 +34,13 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
         private readonly IDictionary<int, IDictionary<int, ISet<int>>> shortcutMap =
             new Dictionary<int, IDictionary<int, ISet<int>>>();
 
+        // Follow sets which depend on semantic predicates. They are only valid for the current collection run.
+        private readonly IDictionary<int, FollowSetsHolder> runFollowSets =
+            new Dictionary<int, FollowSetsHolder>();
+
+        // Set while collecting follow sets if a semantic predicate was evaluated.
+        private bool followSetsUsePredicates = false;
+
         // The collected candidates (rules and tokens).
         private readonly CandidatesCollection candidates = new CandidatesCollection();
 
@@ -68,6 +75,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
         public CandidatesCollection CollectCandidates(int caretTokenIndex, ParserRuleContext context)
         {
             this.shortcutMap.Clear();
+            this.runFollowSets.Clear();
             this.candidates.Rules.Clear();
             this.candidates.Tokens.Clear();
             this.statesProcessed = 0;
@@ -254,6 +262,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             var stateStack = new LinkedList<ATNState>();
             var ruleStack = new LinkedList<int>();
 
+            this.followSetsUsePredicates = false;
             var isExhaustive = this.CollectFollowSets(start, stop, sets, stateStack, ruleStack);
 
             // Sets are split by path to allow translating them to preferred rules. But for quick hit tests
@@ -268,7 +277,8 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             {
                 Sets = sets,
                 Combined = combined,
-                IsExhaustive = isExhaustive
+                IsExhaustive = isExhaustive,
+                DependsOnPredicates = this.followSetsUsePredicates
             };
         }
 
@@ -322,6 +332,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                 }
                 else if (transition.TransitionType == TransitionType.PREDICATE)
                 {
+                    this.followSetsUsePredicates = true;
                     if (this.CheckPredicate((PredicateTransition)transition))
                     {
                         var nextStateFollowSetsIsExhaustive = this.CollectFollowSets(transition.target, stopState,
@@ -411,9 +422,19 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
 
             if (!setsPerState.TryGetValue(startState.stateNumber, out var followSets))
             {
-                var stop = this.atn.ruleToStopState[startState.ruleIndex];
-                followSets = this.DetermineFollowSets(startState, stop);
-                setsPerState[startState.stateNumber] = followSets;
+                if (!this.runFollowSets.TryGetValue(startState.stateNumber, out followSets))
+                {
+                    var stop = this.atn.ruleToStopState[startState.ruleIndex];
+                    followSets = this.DetermineFollowSets(startState, stop);
+                    if (followSets.DependsOnPredicates)
+                    {
+                        this.runFollowSets[startState.stateNumber] = followSets;
+                    }
+                    else
+                    {
+                        setsPerState[startState.stateNumber] = followSets;
+                    }
+                }
             }
 
             callStack.AddLast(startState.ruleIndex);

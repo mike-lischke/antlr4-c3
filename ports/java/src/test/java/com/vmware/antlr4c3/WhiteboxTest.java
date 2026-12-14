@@ -144,4 +144,31 @@ public class WhiteboxTest {
         assertTrue(candidates.tokens.containsKey(WhiteboxLexer.DOLOR));
         assertEquals(List.of(WhiteboxLexer.SIT), candidates.tokens.get(WhiteboxLexer.DOLOR));
     }
+
+    @Test
+    public void recomputesFollowSetsThatDependOnSemanticPredicatesTest() {
+        CharStream inputStream = CharStreams.fromString("");
+        WhiteboxLexer lexer = new WhiteboxLexer(inputStream);
+        CommonTokenStream tokenStream = new CommonTokenStream(lexer);
+
+        WhiteboxParser parser = new WhiteboxParser(tokenStream);
+        parser.removeErrorListeners();
+        parser.allowLorem = true;
+        ParserRuleContext ctx = parser.rule23();
+
+        CodeCompletionCore core = new CodeCompletionCore(parser);
+        CodeCompletionCore.CandidatesCollection candidates = core.collectCandidates(0, ctx);
+
+        assertEquals(2, candidates.tokens.size());
+        assertTrue(candidates.tokens.containsKey(WhiteboxLexer.LOREM));
+        assertTrue(candidates.tokens.containsKey(WhiteboxLexer.IPSUM));
+
+        // The follow set of the rule must not be reused from the previous run, since the predicate changed.
+        parser.allowLorem = false;
+        candidates = core.collectCandidates(0, ctx);
+
+        assertEquals(1, candidates.tokens.size());
+        assertFalse(candidates.tokens.containsKey(WhiteboxLexer.LOREM));
+        assertTrue(candidates.tokens.containsKey(WhiteboxLexer.IPSUM));
+    }
 }
