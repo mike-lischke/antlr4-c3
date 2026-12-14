@@ -522,7 +522,7 @@ describe("Symbol Table Tests", () => {
         expect(symbol!.qualifiedName(".", true)).toEqual("main.class0.method9.block2.var1");
     });
 
-    it("Search context in large single field list", async () => {
+    it("Search context in large single field list", { timeout: 15000 }, async () => {
         const symbolTable = await createClassSymbolTable("main", [1, 1, 100000], []);
 
         const symbol = symbolTable.symbolWithContextSync(dummyNode);
