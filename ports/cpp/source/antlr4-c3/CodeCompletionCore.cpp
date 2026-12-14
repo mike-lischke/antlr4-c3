@@ -35,6 +35,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -167,19 +168,15 @@ bool CodeCompletionCore::checkPredicate(const antlr4::atn::PredicateTransition* 
 }
 
 bool CodeCompletionCore::hasPreferredRule(RuleWithStartTokenList const& callStack) const {
-  for (const RuleWithStartToken& rule : callStack) {
-    if (preferredRules.contains(rule.ruleIndex)) {
-      return true;
-    }
-  }
-
-  return false;
+  return std::ranges::any_of(callStack, [&](const RuleWithStartToken& rule) {
+    return preferredRules.contains(rule.ruleIndex);
+  });
 }
 
 std::string CodeCompletionCore::callStackSignature(RuleWithStartTokenList const& callStack) const {
-  for (auto iterator = callStack.rbegin(); iterator != callStack.rend(); ++iterator) {
-    if (preferredRules.contains(iterator->ruleIndex)) {
-      return std::to_string(iterator->ruleIndex) + ":" + std::to_string(iterator->startTokenIndex);
+  for (const RuleWithStartToken& rule : std::ranges::reverse_view(callStack)) {
+    if (preferredRules.contains(rule.ruleIndex)) {
+      return std::to_string(rule.ruleIndex) + ":" + std::to_string(rule.startTokenIndex);
     }
   }
 
@@ -674,8 +671,8 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
     // example in nested loops), and all of them would continue identically.
     // Process each such pair only once to avoid exponential walks on ambiguous
     // loops.
-    const size_t stateKey = static_cast<size_t>(currentEntry.state->stateNumber) * tokenStride +
-                            currentEntry.tokenListIndex;
+    const size_t stateKey =
+        (currentEntry.state->stateNumber * tokenStride) + currentEntry.tokenListIndex;
     if (!visitedStates.insert(stateKey).second) {
       continue;
     }
