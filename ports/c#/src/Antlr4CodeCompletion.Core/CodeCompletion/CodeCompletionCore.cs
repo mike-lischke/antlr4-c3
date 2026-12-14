@@ -97,8 +97,6 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             var startRule = context != null ? context.RuleIndex : 0;
             this.ProcessRule(this.atn.ruleToStartState[startRule], 0, callStack, "\n");
 
-            tokenStream.Seek(currentIndex);
-
             // now post-process the rule candidates and find the last occurrences
             // of each preferred rule and extract its start and end in the input stream
             foreach (var ruleId in this.preferredRules)
@@ -245,76 +243,101 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
         /// <summary>
         /// Entry point for the recursive follow set collection function.
         /// </summary>
-        private LinkedList<FollowSetWithPath> DetermineFollowSets(ATNState start, ATNState stop)
+        private FollowSetsHolder DetermineFollowSets(ATNState start, ATNState stop)
         {
-            var result = new LinkedList<FollowSetWithPath>();
-            var seen = new HashSet<ATNState>();
+            var sets = new List<FollowSetWithPath>();
+            var stateStack = new LinkedList<ATNState>();
             var ruleStack = new LinkedList<int>();
 
-            this.CollectFollowSets(start, stop, result, seen, ruleStack);
+            var isExhaustive = this.CollectFollowSets(start, stop, sets, stateStack, ruleStack);
 
-            return result;
+            // Sets are split by path to allow translating them to preferred rules. But for quick hit tests
+            // it is also useful to have a set with all symbols combined.
+            var combined = new IntervalSet();
+            foreach (var set in sets)
+            {
+                combined.AddAll(set.Intervals);
+            }
+
+            return new FollowSetsHolder
+            {
+                Sets = sets,
+                Combined = combined,
+                IsExhaustive = isExhaustive
+            };
         }
 
         /// <summary>
         /// Collects possible tokens which could be matched following the given ATN state. This is essentially the same
         /// algorithm as used in the LL1Analyzer class, but here we consider predicates also and use no parser rule context.
         /// </summary>
-        private void CollectFollowSets(ATNState startState, ATNState stopState, LinkedList<FollowSetWithPath> followSets,
-            ISet<ATNState> seen, LinkedList<int> ruleStack)
+        /// <returns>True if the follow sets is exhaustive, i.e. the collection terminated before the rule end was
+        /// reached, so no subsequent rules could add further tokens.</returns>
+        private bool CollectFollowSets(ATNState startState, ATNState stopState, IList<FollowSetWithPath> followSets,
+            LinkedList<ATNState> stateStack, LinkedList<int> ruleStack)
         {
-            if (seen.Contains(startState))
+            if (stateStack.Contains(startState))
             {
-                return;
+                return true;
             }
 
-            seen.Add(startState);
+            stateStack.AddLast(startState);
 
             if (startState.Equals(stopState) || startState.StateType == StateType.RuleStop)
             {
-                var set = new FollowSetWithPath
-                {
-                    Intervals = IntervalSet.Of(TokenConstants.Epsilon),
-                    Path = new List<int>(ruleStack)
-                };
-                followSets.AddLast(set);
-                return;
+                stateStack.RemoveLast();
+                return false;
             }
 
+            var isExhaustive = true;
             foreach (var transition in startState.Transitions)
             {
                 if (transition.TransitionType == TransitionType.Rule)
                 {
                     var ruleTransition = (RuleTransition)transition;
-                    if (ruleStack.Find(ruleTransition.target.ruleIndex) != null)
+                    if (ruleStack.Contains(ruleTransition.target.ruleIndex))
                     {
                         continue;
                     }
 
                     ruleStack.AddLast(ruleTransition.target.ruleIndex);
-                    this.CollectFollowSets(transition.target, stopState, followSets, seen, ruleStack);
+                    var ruleFollowSetsIsExhaustive = this.CollectFollowSets(transition.target, stopState, followSets,
+                        stateStack, ruleStack);
                     ruleStack.RemoveLast();
 
+                    // If the subrule had an epsilon transition to the rule end, the tokens added to
+                    // the follow set are non-exhaustive and we should continue processing subsequent transitions post-rule.
+                    if (!ruleFollowSetsIsExhaustive)
+                    {
+                        var nextStateFollowSetsIsExhaustive = this.CollectFollowSets(ruleTransition.followState,
+                            stopState, followSets, stateStack, ruleStack);
+                        isExhaustive &= nextStateFollowSetsIsExhaustive;
+                    }
                 }
                 else if (transition.TransitionType == TransitionType.Predicate)
                 {
                     if (this.CheckPredicate((PredicateTransition)transition))
                     {
-                        this.CollectFollowSets(transition.target, stopState, followSets, seen, ruleStack);
+                        var nextStateFollowSetsIsExhaustive = this.CollectFollowSets(transition.target, stopState,
+                            followSets, stateStack, ruleStack);
+                        isExhaustive &= nextStateFollowSetsIsExhaustive;
                     }
                 }
                 else if (transition.IsEpsilon)
                 {
-                    this.CollectFollowSets(transition.target, stopState, followSets, seen, ruleStack);
+                    var nextStateFollowSetsIsExhaustive = this.CollectFollowSets(transition.target, stopState,
+                        followSets, stateStack, ruleStack);
+                    isExhaustive &= nextStateFollowSetsIsExhaustive;
                 }
                 else if (transition.TransitionType == TransitionType.Wildcard)
                 {
                     var set = new FollowSetWithPath
                     {
                         Intervals = IntervalSet.Of(TokenConstants.MinUserTokenType, this.atn.maxTokenType),
-                        Path = new List<int>(ruleStack)
+                        Path = new List<int>(ruleStack),
+                        Following = new List<int>()
                     };
-                    followSets.AddLast(set);
+                    followSets.Add(set);
                 }
                 else
                 {
@@ -332,10 +355,14 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                             Path = new List<int>(ruleStack),
                             Following = this.GetFollowingTokens(transition)
                         };
-                        followSets.AddLast(set);
+                        followSets.Add(set);
                     }
                 }
             }
+
+            stateStack.RemoveLast();
+
+            return isExhaustive;
         }
 
         /// <summary>
@@ -378,20 +405,9 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
 
             if (!setsPerState.TryGetValue(startState.stateNumber, out var followSets))
             {
-                followSets = new FollowSetsHolder();
-                setsPerState[startState.stateNumber] = followSets;
-
                 var stop = this.atn.ruleToStopState[startState.ruleIndex];
-                followSets.Sets = this.DetermineFollowSets(startState, stop).ToList();
-
-                // Sets are split by path to allow translating them to preferred rules. But for quick hit tests
-                // it is also useful to have a set with all symbols combined.
-                var combined = new IntervalSet();
-                foreach (var set in followSets.Sets)
-                {
-                    combined.AddAll(set.Intervals);
-                }
-                followSets.Combined = combined;
+                followSets = this.DetermineFollowSets(startState, stop);
+                setsPerState[startState.stateNumber] = followSets;
             }
 
             callStack.AddLast(startState.ruleIndex);
@@ -442,6 +458,13 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                     }
                 }
 
+                if (!followSets.IsExhaustive)
+                {
+                    // If we're at the caret but the follow sets is non-exhaustive (empty or all tokens are optional),
+                    // we should continue to collect tokens following this rule.
+                    result.Add(tokenIndex);
+                }
+
                 callStack.RemoveLast();
                 return result;
             }
@@ -450,7 +473,7 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                 // Process the rule if we either could pass it without consuming anything (epsilon transition)
                 // or if the current input symbol will be matched somewhere after this entry point.
                 // Otherwise stop here.
-                if (!followSets.Combined.Contains(TokenConstants.Epsilon) && !followSets.Combined.Contains(currentSymbol))
+                if (followSets.IsExhaustive && !followSets.Combined.Contains(currentSymbol))
                 {
                     callStack.RemoveLast();
                     return result;

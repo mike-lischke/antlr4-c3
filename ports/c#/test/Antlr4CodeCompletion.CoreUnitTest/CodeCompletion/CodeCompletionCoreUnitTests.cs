@@ -211,5 +211,67 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
 
             Check.That(found).Equals(1);
         }
+
+        [Fact]
+        public void Completion_NullableRules()
+        {
+            // Issue #37: rules deriving the empty string must not hide the tokens that follow them.
+            var input = "A ";
+            var inputStream = new AntlrInputStream(input);
+            var lexer = new NullableLexer(inputStream);
+            var tokenStream = new CommonTokenStream(lexer);
+            var parser = new NullableParser(tokenStream);
+
+            lexer.RemoveErrorListeners();
+            parser.RemoveErrorListeners();
+
+            var errorListener = new CountingErrorListener();
+            parser.AddErrorListener(errorListener);
+
+            parser.a();
+            Check.That(errorListener.ErrorCount > 0).IsTrue();
+
+            var core = new CodeCompletionCore(parser, null, null);
+
+            // Caret after "A", token index 1 is the hidden whitespace token.
+            var candidates = core.CollectCandidates(1, null);
+
+            Check.That(candidates.Tokens).HasSize(5);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.B);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.X);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.C);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.Y);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.D);
+            Check.That(candidates.Tokens.ContainsKey(TokenConstants.Epsilon)).IsFalse();
+        }
+
+        [Fact]
+        public void Completion_NullableRulesWithConsumedInput()
+        {
+            // Input "A B D" with the caret in the whitespace between "B" and "D".
+            var input = "A B D";
+            var inputStream = new AntlrInputStream(input);
+            var lexer = new NullableLexer(inputStream);
+            var tokenStream = new CommonTokenStream(lexer);
+            var parser = new NullableParser(tokenStream);
+
+            lexer.RemoveErrorListeners();
+            parser.RemoveErrorListeners();
+
+            var errorListener = new CountingErrorListener();
+            parser.AddErrorListener(errorListener);
+
+            parser.a();
+            Check.That(errorListener.ErrorCount > 0).IsTrue();
+
+            var core = new CodeCompletionCore(parser, null, null);
+            var candidates = core.CollectCandidates(3, null);
+
+            Check.That(candidates.Tokens).HasSize(4);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.X);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.C);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.Y);
+            Check.That(candidates.Tokens).ContainsKey(NullableLexer.D);
+        }
     }
 }

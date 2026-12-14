@@ -89,8 +89,6 @@ class CodeCompletionCore {
     int startRule = context != null ? context.ruleIndex : 0;
     processRule(atn.ruleToStartState[startRule], 0, callStack, "\n");
 
-    tokenStream.seek(currentIndex);
-
     for (int ruleId in preferredRules) {
       final shortcut = shortcutMap[ruleId];
       if (shortcut == null || shortcut.isEmpty) {
@@ -197,35 +195,43 @@ class CodeCompletionCore {
     return result;
   }
 
-  List<FollowSetWithPath> determineFollowSets(ATNState start, ATNState stop) {
-    List<FollowSetWithPath> result = [];
-    Set<ATNState> seen = {};
+  FollowSetsHolder determineFollowSets(ATNState start, ATNState stop) {
+    List<FollowSetWithPath> sets = [];
+    List<ATNState> stateStack = [];
     List<int> ruleStack = [];
+    bool isExhaustive = collectFollowSets(start, stop, sets, stateStack, ruleStack);
 
-    collectFollowSets(start, stop, result, seen, ruleStack);
+    // Sets are split by path to allow translating them to preferred rules. But for quick hit tests
+    // it is also useful to have a set with all symbols combined.
+    IntervalSet combined = IntervalSet();
+    for (FollowSetWithPath set in sets) {
+      combined.addAll(set.intervals);
+    }
 
-    return result;
+    FollowSetsHolder holder = FollowSetsHolder();
+    holder.sets = sets;
+    holder.combined = combined;
+    holder.isExhaustive = isExhaustive;
+    return holder;
   }
 
-  void collectFollowSets(
+  bool collectFollowSets(
       ATNState s,
       ATNState stopState,
       List<FollowSetWithPath> followSets,
-      Set<ATNState> seen,
+      List<ATNState> stateStack,
       List<int> ruleStack) {
-    if (seen.contains(s)) return;
-
-    seen.add(s);
+    if (stateStack.contains(s)) {
+      return true;
+    }
+    stateStack.add(s);
 
     if (s == stopState || s.stateType == StateType.RULE_STOP) {
-      FollowSetWithPath set = FollowSetWithPath();
-      set.intervals = IntervalSet.ofOne(Token.EPSILON);
-      set.path = List.from(ruleStack);
-      set.following = [];
-      followSets.add(set);
-      return;
+      stateStack.removeLast();
+      return false;
     }
 
+    bool isExhaustive = true;
     for (Transition transition in s.transitions) {
       if (transition.type == TransitionType.RULE) {
         RuleTransition ruleTransition = transition as RuleTransition;
@@ -233,17 +239,27 @@ class CodeCompletionCore {
           continue;
         }
         ruleStack.add(ruleTransition.target.ruleIndex);
-        collectFollowSets(
-            transition.target, stopState, followSets, seen, ruleStack);
+        bool ruleFollowSetsIsExhaustive = collectFollowSets(
+            transition.target, stopState, followSets, stateStack, ruleStack);
         ruleStack.removeLast();
+
+        // If the subrule had an epsilon transition to the rule end, the tokens added to
+        // the follow set are non-exhaustive and we should continue processing subsequent transitions post-rule
+        if (!ruleFollowSetsIsExhaustive) {
+          bool nextStateFollowSetsIsExhaustive = collectFollowSets(
+              ruleTransition.followState, stopState, followSets, stateStack, ruleStack);
+          isExhaustive = isExhaustive && nextStateFollowSetsIsExhaustive;
+        }
       } else if (transition.type == TransitionType.PREDICATE) {
         if (checkPredicate(transition as PredicateTransition)) {
-          collectFollowSets(
-              transition.target, stopState, followSets, seen, ruleStack);
+          bool nextStateFollowSetsIsExhaustive = collectFollowSets(
+              transition.target, stopState, followSets, stateStack, ruleStack);
+          isExhaustive = isExhaustive && nextStateFollowSetsIsExhaustive;
         }
       } else if (transition.isEpsilon) {
-        collectFollowSets(
-            transition.target, stopState, followSets, seen, ruleStack);
+        bool nextStateFollowSetsIsExhaustive = collectFollowSets(
+            transition.target, stopState, followSets, stateStack, ruleStack);
+        isExhaustive = isExhaustive && nextStateFollowSetsIsExhaustive;
       } else if (transition.type == TransitionType.WILDCARD) {
         FollowSetWithPath set = FollowSetWithPath();
         set.intervals =
@@ -266,6 +282,9 @@ class CodeCompletionCore {
         }
       }
     }
+    stateStack.removeLast();
+
+    return isExhaustive;
   }
 
   Set<int> processRule(ATNState startState, int tokenIndex, List<int> callStack,
@@ -294,16 +313,9 @@ class CodeCompletionCore {
 
     FollowSetsHolder? followSets = setsPerState[startState.stateNumber];
     if (followSets == null) {
-      followSets = FollowSetsHolder();
-      setsPerState[startState.stateNumber] = followSets;
       RuleStopState stop = atn.ruleToStopState[startState.ruleIndex];
-      followSets.sets = determineFollowSets(startState, stop);
-
-      IntervalSet combined = IntervalSet();
-      for (FollowSetWithPath set in followSets.sets) {
-        combined.addAll(set.intervals);
-      }
-      followSets.combined = combined;
+      followSets = determineFollowSets(startState, stop);
+      setsPerState[startState.stateNumber] = followSets;
     }
 
     callStack.add(startState.ruleIndex);
@@ -337,11 +349,16 @@ class CodeCompletionCore {
         }
       }
 
+      if (!followSets.isExhaustive) {
+        // If we're at the caret but the follow sets is non-exhaustive (empty or all tokens are optional),
+        // we should continue to collect tokens following this rule.
+        result.add(tokenIndex);
+      }
+
       callStack.removeLast();
       return result;
     } else {
-      if (!followSets.combined.contains(Token.EPSILON) &&
-          !followSets.combined.contains(currentSymbol)) {
+      if (followSets.isExhaustive && !followSets.combined.contains(currentSymbol)) {
         callStack.removeLast();
         return result;
       }
@@ -577,6 +594,7 @@ class FollowSetWithPath {
 class FollowSetsHolder {
   late List<FollowSetWithPath> sets;
   late IntervalSet combined;
+  late bool isExhaustive;
 }
 
 class PipelineEntry {

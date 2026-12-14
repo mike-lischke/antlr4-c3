@@ -14,23 +14,26 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
     /// language/grammar used for the generation.
     /// https://github.com/mike-lischke/antlr4-c3
     /// </remarks>
-    [DebuggerDisplay("FollowSetsHolder: combined = {Combined} , sets = {Sets}")]
+    [DebuggerDisplay("FollowSetsHolder: combined = {Combined} , sets = {Sets} , isExhaustive = {IsExhaustive}")]
     internal class FollowSetsHolder : IEquatable<FollowSetsHolder>
     {
         internal IntervalSet Combined { get; set; }
         internal IList<FollowSetWithPath> Sets { get; set; }
+        internal bool IsExhaustive { get; set; }
 
         public override bool Equals(object obj) => this.Equals(obj as FollowSetsHolder);
 
         public bool Equals(FollowSetsHolder other) => other != null &&
                    EqualityComparer<IntervalSet>.Default.Equals(this.Combined, other.Combined) &&
-                   EqualityComparer<IList<FollowSetWithPath>>.Default.Equals(this.Sets, other.Sets);
+                   EqualityComparer<IList<FollowSetWithPath>>.Default.Equals(this.Sets, other.Sets) &&
+                   this.IsExhaustive == other.IsExhaustive;
 
         public override int GetHashCode()
         {
             var hashCode = -668181302;
             hashCode = (hashCode * -1521134295) + EqualityComparer<IntervalSet>.Default.GetHashCode(this.Combined);
             hashCode = (hashCode * -1521134295) + EqualityComparer<IList<FollowSetWithPath>>.Default.GetHashCode(this.Sets);
+            hashCode = (hashCode * -1521134295) + this.IsExhaustive.GetHashCode();
             return hashCode;
         }
     }

@@ -12,6 +12,8 @@ import 'package:test/test.dart';
 
 import '../example/gen/ExprLexer.dart';
 import '../example/gen/ExprParser.dart';
+import 'gen/NullableLexer.dart';
+import 'gen/NullableParser.dart';
 
 class CountingErrorListener extends BaseErrorListener {
   int errorCount = 0;
@@ -156,5 +158,56 @@ void main() {
       }
     });
     expect(found, 1);
+  });
+
+  test('nullableRulesTest', () {
+    // Issue #37: rules deriving the empty string must not hide the tokens that follow them.
+    var lexer = NullableLexer(InputStream.fromString('A '));
+    var tokens = CommonTokenStream(lexer);
+    var parser = NullableParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+    var errorListener = CountingErrorListener();
+    parser.addErrorListener(errorListener);
+
+    parser.a();
+    expect(errorListener.errorCount, greaterThan(0));
+
+    var core = CodeCompletionCore(parser, null, null);
+
+    // Caret after "A", token index 1 is the hidden whitespace token.
+    var candidates = core.collectCandidates(1, null);
+    expect(candidates.tokens.length, 5);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_B), isTrue);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_X), isTrue);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_C), isTrue);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_Y), isTrue);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_D), isTrue);
+    expect(candidates.tokens.containsKey(Token.EPSILON), isFalse);
+  });
+
+  test('nullableRulesWithConsumedInputTest', () {
+    // Input "A B D" with the caret in the whitespace between "B" and "D".
+    var lexer = NullableLexer(InputStream.fromString('A B D'));
+    var tokens = CommonTokenStream(lexer);
+    var parser = NullableParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+    var errorListener = CountingErrorListener();
+    parser.addErrorListener(errorListener);
+
+    parser.a();
+    expect(errorListener.errorCount, greaterThan(0));
+
+    var core = CodeCompletionCore(parser, null, null);
+    var candidates = core.collectCandidates(3, null);
+
+    expect(candidates.tokens.length, 4);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_X), isTrue);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_C), isTrue);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_Y), isTrue);
+    expect(candidates.tokens.containsKey(NullableLexer.TOKEN_D), isTrue);
   });
 }

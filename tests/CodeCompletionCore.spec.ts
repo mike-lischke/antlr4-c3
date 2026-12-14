@@ -218,6 +218,84 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.has(WhiteboxLexer.DOLOR)).toEqual(true);
             expect(candidates.tokens.get(WhiteboxLexer.DOLOR)).toEqual([WhiteboxLexer.SIT]);
         });
+
+        it("Caret after token followed by a chain of nullable rules", () => {
+            const inputStream = CharStream.fromString("LOREM ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test9();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(1, ctx); // caret on EOF
+
+            expect(candidates.tokens.size).toEqual(5);
+            expect(candidates.tokens.has(WhiteboxLexer.DOLOR)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.SIT)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.AMET)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.CONSECTETUR)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.ADIPISCING)).toEqual(true);
+            expect(candidates.tokens.has(Token.EPSILON)).toEqual(false);
+        });
+
+        it("Caret after optional token in nullable rules", () => {
+            const inputStream = CharStream.fromString("LOREM DOLOR IPSUM ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test9();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(2, ctx); // caret on IPSUM
+
+            expect(candidates.tokens.size).toEqual(4);
+            expect(candidates.tokens.has(WhiteboxLexer.SIT)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.AMET)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.CONSECTETUR)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.ADIPISCING)).toEqual(true);
+        });
+
+        it("Caret inside repeated rule with optional tail", () => {
+            const inputStream = CharStream.fromString("LOREM ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test10();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(1, ctx); // caret on EOF
+
+            expect(candidates.tokens.size).toEqual(3);
+            expect(candidates.tokens.has(WhiteboxLexer.DOLOR)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.LOREM)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.AMET)).toEqual(true);
+        });
+
+        it("Caret at rule end returns tokens of enclosing rules", () => {
+            const inputStream = CharStream.fromString("LOREM SIT ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test11();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(2, ctx); // caret on EOF
+
+            expect(candidates.tokens.size).toEqual(5);
+            expect(candidates.tokens.has(WhiteboxLexer.DOLOR)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.CONSECTETUR)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.SIT)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.IPSUM)).toEqual(true);
+            expect(candidates.tokens.has(WhiteboxLexer.AMET)).toEqual(true);
+        });
     });
 
     describe("C++14 parser:", () => {
