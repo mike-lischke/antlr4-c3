@@ -4,8 +4,8 @@
  */
 
 import {
-    ATN, ATNState, BufferedTokenStream, IntervalSet, Parser, ParserRuleContext, Token, TokenStream, Vocabulary,
-    Transition, PredicateTransition, RuleTransition, RuleStartState, PrecedencePredicateTransition,
+    ATN, ATNState, BufferedTokenStream, CommonTokenStream, IntervalSet, Parser, ParserRuleContext, Token, TokenStream,
+    Vocabulary, Transition, PredicateTransition, RuleTransition, RuleStartState, PrecedencePredicateTransition,
 } from "antlr4ng";
 
 import { longestCommonPrefix } from "./utils.js";
@@ -166,9 +166,8 @@ export class CodeCompletionCore {
     /**
      * A mapping of rule index + token stream position to end token positions.
      * A rule which has been visited before with the same input position will always produce the same output positions.
-     * The precedence level is not part of the key, matching the original C3 implementation and its ports, so for a
-     * left-recursive rule the result cached for one precedence level is reused at the same token position. Adding it
-     * would change completion results and needs its own measurement.
+     * Left-recursive rules also depend on the precedence level they were entered with, so for them the precedence is
+     * part of the key. Non-left-recursive rules ignore the precedence level.
      */
     private shortcutMap = new Map<number, Map<number, RuleEndStatus>>();
 
@@ -222,9 +221,23 @@ export class CodeCompletionCore {
         const tokenStream: TokenStream = this.parser.tokenStream;
         const bufferedStream = tokenStream instanceof BufferedTokenStream ? tokenStream : undefined;
 
+        let tokenChannel = Token.DEFAULT_CHANNEL;
+        let filterByChannel = true;
+        if (tokenStream instanceof CommonTokenStream) {
+            const firstVisible = tokenStream.adjustSeekIndex(0);
+            tokenChannel = firstVisible >= 0 ? tokenStream.get(firstVisible).channel : -1;
+        } else if (bufferedStream) {
+            // BufferedTokenStream ignores channels, so the parser sees all tokens.
+            filterByChannel = false;
+        }
+
         this.tokens = [];
         let offset = this.tokenStartIndex;
         while (true) {
+            if (this.checkCancelled(true)) {
+                break;
+            }
+
             // A buffered token stream fetches its tokens lazily, so a stream which was never read (or only
             // partially) has no token at this index yet. `get` does not fetch, so do it here.
             if (bufferedStream && offset >= tokenStream.size) {
@@ -232,24 +245,22 @@ export class CodeCompletionCore {
             }
 
             const token = tokenStream.get(offset++);
-            if (token.channel === Token.DEFAULT_CHANNEL) {
+            const isEof = token.type === Token.EOF;
+            if (isEof || !filterByChannel || token.channel === tokenChannel) {
                 this.tokens.push(token);
 
-                if (token.tokenIndex >= caretTokenIndex || token.type === Token.EOF) {
+                // Stop at the first visible token on or after the caret, or at EOF.
+                if (isEof || token.tokenIndex >= caretTokenIndex) {
                     break;
                 }
             }
-
-            // Do not check for the token index here, as we want to end with the first unhidden token on or after
-            // the caret.
-            if (token.type === Token.EOF) {
-                break;
-            }
         }
 
-        const callStack: RuleWithStartTokenList = [];
-        const startRule = context ? context.ruleIndex : 0;
-        this.processRule(this.atn.getRuleStartState(startRule), 0, callStack, 0, 0);
+        if (!this.cancelled) {
+            const callStack: RuleWithStartTokenList = [];
+            const startRule = context ? context.ruleIndex : 0;
+            this.processRule(this.atn.getRuleStartState(startRule), 0, callStack, 0, 0);
+        }
 
         // Follow lists are cached as part of the follow sets, so ignored tokens can only be removed when emitting the
         // result. Replace the lists instead of mutating them to keep the cached follow sets intact.
@@ -323,8 +334,9 @@ export class CodeCompletionCore {
      * Checks whether the current run was cancelled by the caller or has timed out. Once a run is cancelled, the
      * check keeps returning true.
      *
-     * @param includeTimeout If true also checks the timeout. The ATN walk only checks the timeout between rules, to
-     *                       keep the clock lookup out of the per-state loop.
+     * @param includeTimeout If true also checks the timeout. The ATN walk checks the timeout at rule entries and in
+     *                       batches of states inside the pipeline loop, to keep the clock lookup out of the per-state
+     *                       path.
      * @returns true if the run is cancelled.
      */
     private checkCancelled(includeTimeout: boolean): boolean {
@@ -594,18 +606,24 @@ export class CodeCompletionCore {
 
         // Start with rule specific handling before going into the ATN walk.
 
-        // Check first if we've taken this path with the same input before.
+        const tokenStride = this.tokens.length;
+
+        // Check first if we've taken this path with the same input before. Left-recursive rules depend on the
+        // precedence level they were entered with, so it is part of their cache key.
+        const cacheKey = startState.isLeftRecursiveRule
+            ? tokenListIndex + precedence * tokenStride
+            : tokenListIndex;
         let positionMap = this.shortcutMap.get(startState.ruleIndex);
         if (!positionMap) {
             positionMap = new Map();
             this.shortcutMap.set(startState.ruleIndex, positionMap);
         } else {
-            if (positionMap.has(tokenListIndex)) {
+            if (positionMap.has(cacheKey)) {
                 if (this.showDebugOutput) {
                     console.log("=====> shortcut");
                 }
 
-                return positionMap.get(tokenListIndex)!;
+                return positionMap.get(cacheKey)!;
             }
         }
 
@@ -671,14 +689,13 @@ export class CodeCompletionCore {
                                 if (this.showDebugOutput) {
                                     console.log("=====> collected: ", this.vocabulary.getDisplayName(symbol));
                                 }
-                                if (!this.candidates.tokens.has(symbol)) {
-                                    // Following is empty if there is more than one entry in the set.
+                                const following = this.candidates.tokens.get(symbol);
+                                if (following === undefined) {
                                     this.candidates.tokens.set(symbol, set.following);
-                                } else {
-                                    // More than one following list for the same symbol.
-                                    if (this.candidates.tokens.get(symbol) !== set.following) {
-                                        this.candidates.tokens.set(symbol, []);
-                                    }
+                                } else if (following !== set.following) {
+                                    this.candidates.tokens.set(
+                                        symbol,
+                                        longestCommonPrefix(following, set.following));
                                 }
                             }
                         }
@@ -716,14 +733,14 @@ export class CodeCompletionCore {
         // For each such state we store the token index + a list of rules that lead to it.
         const statePipeline: IPipelineEntry[] = [];
         const visitedStates = new Set<number>();
-        const tokenStride = this.tokens.length;
         let currentEntry;
 
         // Bootstrap the pipeline.
         statePipeline.push({ state: startState, tokenListIndex });
 
         while (statePipeline.length > 0) {
-            if (this.checkCancelled(false)) {
+            // Check the clock in batches of 128 states to keep it out of the per-state path.
+            if (this.checkCancelled(this.timeout > 0 && (this.statesProcessed & 0x7f) === 0)) {
                 return new Set();
             }
 
@@ -871,7 +888,7 @@ export class CodeCompletionCore {
         }
 
         // Cache the result, for later lookup to avoid duplicate walks.
-        positionMap.set(tokenListIndex, result);
+        positionMap.set(cacheKey, result);
 
         return result;
     }

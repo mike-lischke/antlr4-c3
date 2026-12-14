@@ -13,14 +13,18 @@ import {
     BaseErrorListener, CharStream, CommonTokenStream, ParserRuleContext, RecognitionException,
     Recognizer, Token, ATNSimulator,
 } from "antlr4ng";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ChannelLexer } from "./generated/ChannelLexer";
+import { ChannelParser } from "./generated/ChannelParser";
 import { CPP14Parser } from "./generated/CPP14Parser";
 import { CPP14Lexer } from "./generated/CPP14Lexer";
 import { WhiteboxParser } from "./generated/WhiteboxParser";
 import { WhiteboxLexer } from "./generated/WhiteboxLexer";
 import { PredicateParser } from "./generated/PredicateParser";
 import { PredicateLexer } from "./generated/PredicateLexer";
+import { PrecedenceParser } from "./generated/PrecedenceParser";
+import { PrecedenceLexer } from "./generated/PrecedenceLexer";
 import { RecursionParser } from "./generated/RecursionParser";
 import { RecursionLexer } from "./generated/RecursionLexer";
 
@@ -39,6 +43,10 @@ export class TestErrorListener extends BaseErrorListener {
 }
 
 describe("Code Completion Tests", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     describe("Whitebox grammar tests:", () => {
 
         // Whitespace tokens are skipped
@@ -133,6 +141,32 @@ describe("Code Completion Tests", () => {
             expect(complete.tokens.size).toEqual(5);
         });
 
+        it("Polls cancellation while collecting tokens before the walk", () => {
+            const inputStream = CharStream.fromString("LOREM ".repeat(2000));
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+
+            const controller = new AbortController();
+            const nextToken = lexer.nextToken.bind(lexer);
+            let tokenCount = 0;
+            vi.spyOn(lexer, "nextToken").mockImplementation(() => {
+                const token = nextToken();
+                if (++tokenCount === 2) {
+                    controller.abort();
+                }
+
+                return token;
+            });
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(2000, undefined, { cancel: controller.signal });
+
+            expect(candidates.isCancelled).toEqual(true);
+            expect(tokenStream.size).toBeLessThan(10);
+        });
+
         it("Caret at transition to rule with empty follow set (epsilon-only transition to rule end)", () => {
             const inputStream = CharStream.fromString("LOREM ");
             const lexer = new WhiteboxLexer(inputStream);
@@ -221,6 +255,23 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.size).toEqual(1);
             expect(candidates.tokens.has(WhiteboxLexer.DOLOR)).toEqual(true);
             expect(candidates.tokens.get(WhiteboxLexer.DOLOR)).toEqual([WhiteboxLexer.SIT]);
+        });
+
+        it("Merges identical follow sets from separate rules", () => {
+            const inputStream = CharStream.fromString("");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test12();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(0, ctx);
+
+            expect(candidates.tokens.size).toEqual(1);
+            expect(candidates.tokens.has(WhiteboxLexer.LOREM)).toEqual(true);
+            expect(candidates.tokens.get(WhiteboxLexer.LOREM)).toEqual([WhiteboxLexer.IPSUM]);
         });
 
         it("Filters ignored tokens from cached follow lists per instance", () => {
@@ -350,6 +401,26 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.has(PredicateLexer.LOREM)).toEqual(false);
             expect(candidates.tokens.has(PredicateLexer.IPSUM)).toEqual(true);
         });
+
+        it("Checks the timeout while walking a rule without nested rules", () => {
+            const inputStream = CharStream.fromString("LOREM ".repeat(200));
+            const lexer = new PredicateLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new PredicateParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.timeoutRule();
+            parser.walkStarted = false;
+
+            vi.spyOn(performance, "now").mockImplementation(() => {
+                return parser.walkStarted ? 1000 : 0;
+            });
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(200, ctx, { timeout: 100 });
+
+            expect(candidates.isCancelled).toEqual(true);
+        });
     });
 
     describe("Recursion grammar tests:", () => {
@@ -371,6 +442,42 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.has(RecursionLexer.ID)).toEqual(true);
             expect(candidates.tokens.has(RecursionLexer.OPEN_BRACE)).toEqual(true);
             expect(candidates.tokens.has(RecursionLexer.CLOSE_BRACE)).toEqual(true);
+        });
+    });
+
+    describe("Precedence grammar tests:", () => {
+        it("Keeps shortcut results for different precedence levels apart", () => {
+            const inputStream = CharStream.fromString("a+a+a");
+            const lexer = new PrecedenceLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new PrecedenceParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.start();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(5, ctx);
+
+            expect(candidates.tokens.has(PrecedenceLexer.B)).toEqual(true);
+            expect(candidates.tokens.has(PrecedenceLexer.C)).toEqual(true);
+            expect(candidates.tokens.has(PrecedenceLexer.PLUS)).toEqual(true);
+        });
+    });
+
+    describe("Channel grammar tests:", () => {
+        it("Uses the channel configured on the token stream", () => {
+            const inputStream = CharStream.fromString("LOREM ");
+            const lexer = new ChannelLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer, Token.HIDDEN_CHANNEL);
+
+            const parser = new ChannelParser(tokenStream);
+            parser.removeErrorListeners();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(1);
+
+            expect(candidates.tokens.size).toEqual(1);
+            expect(candidates.tokens.has(ChannelLexer.IPSUM)).toEqual(true);
         });
     });
 

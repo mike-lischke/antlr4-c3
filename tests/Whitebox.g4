@@ -50,6 +50,10 @@ rule33: rule34* ;
 rule34: rule35 | IPSUM DOLOR ;
 rule35: SIT (DOLOR+ CONSECTETUR? | CONSECTETUR)? ;
 
+test12: rule36 | rule37 ;
+rule36: LOREM IPSUM ;
+rule37: LOREM IPSUM ;
+
 LOREM: 'LOREM';
 IPSUM: 'IPSUM';
 DOLOR: 'DOLOR';
