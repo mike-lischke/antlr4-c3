@@ -251,6 +251,24 @@ export class CodeCompletionCore {
         const startRule = context ? context.ruleIndex : 0;
         this.processRule(this.atn.getRuleStartState(startRule), 0, callStack, 0, 0);
 
+        // Follow lists are cached as part of the follow sets, so ignored tokens can only be removed when emitting the
+        // result. Replace the lists instead of mutating them to keep the cached follow sets intact.
+        for (const [symbol, following] of this.candidates.tokens) {
+            let hasIgnoredTokens = false;
+            for (const token of following) {
+                if (this.ignoredTokens.has(token)) {
+                    hasIgnoredTokens = true;
+                    break;
+                }
+            }
+
+            if (hasIgnoredTokens) {
+                this.candidates.tokens.set(symbol, following.filter((token) => {
+                    return !this.ignoredTokens.has(token);
+                }));
+            }
+        }
+
         if (this.showResult) {
             if (this.candidates.isCancelled) {
                 console.log("*** TIMED OUT ***");
@@ -436,7 +454,7 @@ export class CodeCompletionCore {
                 state.transitions.forEach((outgoing) => {
                     if (outgoing.transitionType === Transition.ATOM) {
                         const list = outgoing.label!.toArray();
-                        if (list.length === 1 && !this.ignoredTokens.has(list[0])) {
+                        if (list.length === 1) {
                             result.push(list[0]);
                             pipeline.push(outgoing.target);
                         }

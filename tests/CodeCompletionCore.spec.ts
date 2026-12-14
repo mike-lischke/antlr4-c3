@@ -223,6 +223,30 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.get(WhiteboxLexer.DOLOR)).toEqual([WhiteboxLexer.SIT]);
         });
 
+        it("Filters ignored tokens from cached follow lists per instance", () => {
+            const inputStream = CharStream.fromString("LOREM IPSUM ");
+            const lexer = new WhiteboxLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new WhiteboxParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.test8();
+
+            const ignoringCore = new CodeCompletionCore(parser);
+            ignoringCore.ignoredTokens = new Set([WhiteboxLexer.SIT]);
+            let candidates = ignoringCore.collectCandidates(2, ctx);
+
+            expect(candidates.tokens.has(WhiteboxLexer.DOLOR)).toEqual(true);
+            expect(candidates.tokens.get(WhiteboxLexer.DOLOR)).toEqual([]);
+
+            // The cached follow set must keep the ignored token for instances that do not ignore it.
+            const core = new CodeCompletionCore(parser);
+            candidates = core.collectCandidates(2, ctx);
+
+            expect(candidates.tokens.has(WhiteboxLexer.DOLOR)).toEqual(true);
+            expect(candidates.tokens.get(WhiteboxLexer.DOLOR)).toEqual([WhiteboxLexer.SIT]);
+        });
+
         it("Caret after token followed by a chain of nullable rules", () => {
             const inputStream = CharStream.fromString("LOREM ");
             const lexer = new WhiteboxLexer(inputStream);
@@ -830,8 +854,8 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.has(ExprLexer.VAR)).toEqual(true);
             expect(candidates.tokens.has(ExprLexer.LET)).toEqual(true);
 
-            expect(candidates.tokens.get(ExprLexer.VAR)).toEqual([ExprLexer.ID, ExprLexer.EQUAL]);
-            expect(candidates.tokens.get(ExprLexer.LET)).toEqual([ExprLexer.ID, ExprLexer.EQUAL]);
+            expect(candidates.tokens.get(ExprLexer.VAR)).toEqual([]);
+            expect(candidates.tokens.get(ExprLexer.LET)).toEqual([]);
 
             // 2) On the variable name ('c').
             candidates = core.collectCandidates(2);

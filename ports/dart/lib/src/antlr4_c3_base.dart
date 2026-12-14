@@ -95,6 +95,16 @@ class CodeCompletionCore {
     int startRule = context != null ? context.ruleIndex : 0;
     processRule(atn.ruleToStartState[startRule], 0, callStack, "\n");
 
+    // Follow lists are cached as part of the follow sets, so ignored tokens can only be removed when emitting the
+    // result. Replace the lists instead of mutating them to keep the cached follow sets intact.
+    for (int symbol in candidates.tokens.keys.toList()) {
+      List<int> following = candidates.tokens[symbol]!;
+      if (following.any((token) => ignoredTokens.contains(token))) {
+        candidates.tokens[symbol] =
+            following.where((token) => !ignoredTokens.contains(token)).toList();
+      }
+    }
+
     for (int ruleId in preferredRules) {
       final shortcut = shortcutMap[ruleId];
       if (shortcut == null || shortcut.isEmpty) {
@@ -187,7 +197,7 @@ class CodeCompletionCore {
         if (transition.type == TransitionType.ATOM) {
           if (!transition.isEpsilon) {
             List<int> list = transition.label!.toList();
-            if (list.length == 1 && !ignoredTokens.contains(list[0])) {
+            if (list.length == 1) {
               result.add(list[0]);
               pipeline.add(transition.target);
             }

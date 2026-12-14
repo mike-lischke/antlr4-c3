@@ -130,8 +130,8 @@ void main() {
     expect(candidates.tokens.containsKey(ExprLexer.TOKEN_VAR), isTrue);
     expect(candidates.tokens.containsKey(ExprLexer.TOKEN_LET), isTrue);
 
-    // expect(candidates.tokens[ExprLexer.TOKEN_VAR], []);
-    // expect(candidates.tokens[ExprLexer.TOKEN_LET], []);
+    expect(candidates.tokens[ExprLexer.TOKEN_VAR], []);
+    expect(candidates.tokens[ExprLexer.TOKEN_LET], []);
 
     candidates = core.collectCandidates(2, null);
     expect(candidates.tokens.length, 0);
@@ -255,6 +255,27 @@ void main() {
     expect(candidates.tokens.length, 1);
     expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_LOREM), isFalse);
     expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_IPSUM), isTrue);
+  });
+
+  test('ignoredTokensDoNotPoisonFollowSetCacheTest', () {
+    var lexer = ExprLexer(InputStream.fromString('var c = a + b'));
+    var tokens = CommonTokenStream(lexer);
+    var parser = ExprParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+    parser.expression();
+
+    var ignoringCore = CodeCompletionCore(
+        parser, null, {ExprLexer.TOKEN_ID, ExprLexer.TOKEN_EQUAL});
+    var candidates = ignoringCore.collectCandidates(0, null);
+    expect(candidates.tokens[ExprLexer.TOKEN_VAR], []);
+
+    // The cached follow set must keep the ignored tokens for instances that do not ignore them.
+    var core = CodeCompletionCore(parser, null, null);
+    candidates = core.collectCandidates(0, null);
+    expect(candidates.tokens[ExprLexer.TOKEN_VAR],
+        [ExprLexer.TOKEN_ID, ExprLexer.TOKEN_EQUAL]);
   });
 
   test('recursionAvoidsExponentialWalksTest', () {
