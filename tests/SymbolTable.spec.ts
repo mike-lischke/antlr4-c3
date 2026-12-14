@@ -529,4 +529,33 @@ describe("Symbol Table Tests", () => {
         expect(symbol).toBeDefined();
         expect(symbol!.qualifiedName(".", true)).toEqual("main.class0.method0.block2.var1");
     });
+
+    it("Finds context in deeply nested symbols without recursion", async () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const leaf = new VariableSymbol("leaf", 1);
+        leaf.context = dummyNode;
+
+        let scope = new BlockSymbol("block0");
+        scope.addSymbol(leaf);
+        for (let i = 1; i < 20000; ++i) {
+            const parent = new BlockSymbol(`block${i}`);
+            parent.addSymbol(scope);
+            scope = parent;
+        }
+        symbolTable.addSymbol(scope);
+
+        expect(symbolTable.symbolWithContextSync(dummyNode)).toBe(leaf);
+        expect(await symbolTable.symbolWithContext(dummyNode)).toBe(leaf);
+    });
+
+    it("Searches context only in local symbols", async () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const dependency = new SymbolTable("dependency", { allowDuplicateSymbols: false });
+        const dependencySymbol = dependency.addNewSymbolOfType(VariableSymbol, undefined, "dependencyVariable", 1);
+        dependencySymbol.context = dummyNode;
+        symbolTable.addDependencies(dependency);
+
+        expect(symbolTable.symbolWithContextSync(dummyNode)).toBeUndefined();
+        expect(await symbolTable.symbolWithContext(dummyNode)).toBeUndefined();
+    });
 });

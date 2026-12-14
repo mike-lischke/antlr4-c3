@@ -217,75 +217,15 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
     }
 
     public async symbolWithContext(context: ParseTree): Promise<BaseSymbol | undefined> {
-        /**
-         * Local function to find a symbol recursively.
-         *
-         * @param symbol The symbol to search through.
-         *
-         * @returns The symbol with the given context, if found.
-         */
-        const findRecursive = (symbol: BaseSymbol): BaseSymbol | undefined => {
-            if (symbol.context === context) {
-                return symbol;
-            }
+        const symbols = await this.getAllSymbols(BaseSymbol, true);
 
-            if (symbol instanceof ScopedSymbol) {
-                for (const child of symbol.children) {
-                    const result = findRecursive(child);
-                    if (result) {
-                        return result;
-                    }
-                }
-            }
-
-            return undefined;
-        };
-
-        const symbols = await this.getAllSymbols(BaseSymbol);
-        for (const symbol of symbols) {
-            const result = findRecursive(symbol);
-            if (result) {
-                return result;
-            }
-        }
-
-        return undefined;
+        return this.findSymbolWithContext(symbols, context);
     }
 
     public symbolWithContextSync(context: ParseTree): BaseSymbol | undefined {
-        /**
-         * Local function to find a symbol recursively.
-         *
-         * @param symbol The symbol to search through.
-         *
-         * @returns The symbol with the given context, if found.
-         */
-        const findRecursive = (symbol: BaseSymbol): BaseSymbol | undefined => {
-            if (symbol.context === context) {
-                return symbol;
-            }
+        const symbols = this.getAllSymbolsSync(BaseSymbol, true);
 
-            if (symbol instanceof ScopedSymbol) {
-                for (const child of symbol.children) {
-                    const result = findRecursive(child);
-                    if (result) {
-                        return result;
-                    }
-                }
-            }
-
-            return undefined;
-        };
-
-        const symbols = this.getAllSymbolsSync(BaseSymbol);
-        for (const symbol of symbols) {
-            const result = findRecursive(symbol);
-            if (result) {
-                return result;
-            }
-        }
-
-        return undefined;
+        return this.findSymbolWithContext(symbols, context);
     }
 
     public override async resolve(name: string, localOnly = false): Promise<BaseSymbol | undefined> {
@@ -389,5 +329,35 @@ export class SymbolTable extends ScopedSymbol implements ISymbolTable {
         }
 
         return result;
+    }
+
+    /**
+     * Finds the symbol connected with the given context using an iterative depth-first search.
+     *
+     * @param symbols The root symbols to start the search from.
+     * @param context The context to search for.
+     *
+     * @returns The symbol with the given context, if found.
+     */
+    private findSymbolWithContext(symbols: BaseSymbol[], context: ParseTree): BaseSymbol | undefined {
+        const stack: BaseSymbol[] = [];
+        for (let i = symbols.length - 1; i >= 0; --i) {
+            stack.push(symbols[i]);
+        }
+
+        while (stack.length > 0) {
+            const symbol = stack.pop()!;
+            if (symbol.context === context) {
+                return symbol;
+            }
+
+            if (symbol instanceof ScopedSymbol) {
+                for (let i = symbol.children.length - 1; i >= 0; --i) {
+                    stack.push(symbol.children[i]);
+                }
+            }
+        }
+
+        return undefined;
     }
 }
