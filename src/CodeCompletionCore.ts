@@ -697,6 +697,8 @@ export class CodeCompletionCore {
         // The current state execution pipeline contains all yet-to-be-processed ATN states in this rule.
         // For each such state we store the token index + a list of rules that lead to it.
         const statePipeline: IPipelineEntry[] = [];
+        const visitedStates = new Set<number>();
+        const tokenStride = this.tokens.length;
         let currentEntry;
 
         // Bootstrap the pipeline.
@@ -708,6 +710,16 @@ export class CodeCompletionCore {
             }
 
             currentEntry = statePipeline.pop()!;
+
+            // Different ATN paths can reach the same state at the same token index (for example in nested loops),
+            // and all of them would continue identically. Process each such pair only once to avoid exponential
+            // walks on ambiguous loops.
+            const stateKey = currentEntry.state.stateNumber * tokenStride + currentEntry.tokenListIndex;
+            if (visitedStates.has(stateKey)) {
+                continue;
+            }
+            visitedStates.add(stateKey);
+
             ++this.statesProcessed;
 
             const currentSymbol = this.tokens[currentEntry.tokenListIndex].type;

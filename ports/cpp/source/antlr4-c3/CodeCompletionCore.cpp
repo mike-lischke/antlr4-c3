@@ -585,6 +585,8 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
   // states in this rule. For each such state we store the token index + a list
   // of rules that lead to it.
   std::vector<PipelineEntry> statePipeline;
+  std::unordered_set<size_t> visitedStates;
+  const size_t tokenStride = tokens.size();
 
   // Bootstrap the pipeline.
   statePipeline.push_back({.state = startState, .tokenListIndex = tokenListIndex});
@@ -597,6 +599,17 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
 
     const PipelineEntry currentEntry = statePipeline.back();
     statePipeline.pop_back();
+
+    // Different ATN paths can reach the same state at the same token index (for
+    // example in nested loops), and all of them would continue identically.
+    // Process each such pair only once to avoid exponential walks on ambiguous
+    // loops.
+    const size_t stateKey = static_cast<size_t>(currentEntry.state->stateNumber) * tokenStride +
+                            currentEntry.tokenListIndex;
+    if (!visitedStates.insert(stateKey).second) {
+      continue;
+    }
+
     ++statesProcessed;
 
     const size_t currentSymbol = tokens[currentEntry.tokenListIndex]->getType();

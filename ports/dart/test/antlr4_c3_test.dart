@@ -16,6 +16,8 @@ import 'gen/NullableLexer.dart';
 import 'gen/NullableParser.dart';
 import 'gen/PredicateLexer.dart';
 import 'gen/PredicateParser.dart';
+import 'gen/RecursionLexer.dart';
+import 'gen/RecursionParser.dart';
 
 class CountingErrorListener extends BaseErrorListener {
   int errorCount = 0;
@@ -253,5 +255,27 @@ void main() {
     expect(candidates.tokens.length, 1);
     expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_LOREM), isFalse);
     expect(candidates.tokens.containsKey(PredicateLexer.TOKEN_IPSUM), isTrue);
+  });
+
+  test('recursionAvoidsExponentialWalksTest', () {
+    var input = 'cpptext { ${List.filled(20, 'foo').join(' ')} }';
+    var lexer = RecursionLexer(InputStream.fromString(input));
+    var tokens = CommonTokenStream(lexer);
+    var parser = RecursionParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+    var ctx = parser.cppText();
+
+    var core = CodeCompletionCore(parser, null, null);
+    var candidates = core.collectCandidates(21, ctx);
+
+    expect(candidates.tokens.length, 5);
+    expect(candidates.tokens.containsKey(RecursionLexer.TOKEN_CPP_TEXT), isTrue);
+    expect(candidates.tokens.containsKey(RecursionLexer.TOKEN_ID), isTrue);
+    expect(candidates.tokens.containsKey(RecursionLexer.TOKEN_OPEN_BRACE), isTrue);
+    expect(candidates.tokens.containsKey(RecursionLexer.TOKEN_CLOSE_BRACE), isTrue);
+    expect(candidates.tokens.containsKey(RecursionLexer.TOKEN_WS), isTrue);
+    expect(core.statesProcessed, lessThan(1000));
   });
 }

@@ -25,7 +25,7 @@
         "prepublishOnly": "npm run build && npm run generate && npm run test",
         "test-coverage": "vitest run --coverage",
         "test": "vitest run --no-watch --no-coverage",
-        "generate": "antlr-ng -Dlanguage=TypeScript tests/CPP14.g4 tests/Expr.g4 tests/Predicate.g4 tests/Whitebox.g4 -l false -o tests/generated --exact-output-dir",
+        "generate": "antlr-ng -Dlanguage=TypeScript tests/CPP14.g4 tests/Expr.g4 tests/Predicate.g4 tests/Recursion.g4 tests/Whitebox.g4 -l false -o tests/generated --exact-output-dir",
         "demo:generate": "antlr-ng -Dlanguage=TypeScript tests/Expr.g4 -o demo/generated --exact-output-dir",
         "demo:dev": "npm run demo:generate && vite --config demo/vite.config.ts",
         "demo:build": "npm run demo:generate && npm run tsc:native -- -p demo/tsconfig.json && vite build --config demo/vite.config.ts",

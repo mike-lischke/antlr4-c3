@@ -21,6 +21,8 @@ import { WhiteboxParser } from "./generated/WhiteboxParser";
 import { WhiteboxLexer } from "./generated/WhiteboxLexer";
 import { PredicateParser } from "./generated/PredicateParser";
 import { PredicateLexer } from "./generated/PredicateLexer";
+import { RecursionParser } from "./generated/RecursionParser";
+import { RecursionLexer } from "./generated/RecursionLexer";
 
 import { ExprLexer } from "./generated/ExprLexer";
 import { ExprParser } from "./generated/ExprParser";
@@ -323,6 +325,28 @@ describe("Code Completion Tests", () => {
             expect(candidates.tokens.size).toEqual(1);
             expect(candidates.tokens.has(PredicateLexer.LOREM)).toEqual(false);
             expect(candidates.tokens.has(PredicateLexer.IPSUM)).toEqual(true);
+        });
+    });
+
+    describe("Recursion grammar tests:", () => {
+        it("Avoids exponential walks in recursive loops", () => {
+            const input = "cpptext { " + Array(20).fill("foo").join(" ") + " }";
+            const inputStream = CharStream.fromString(input);
+            const lexer = new RecursionLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new RecursionParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.cppText();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(21, ctx, { timeout: 100 });
+
+            expect(candidates.isCancelled).toEqual(false);
+            expect(candidates.tokens.size).toEqual(5);
+            expect(candidates.tokens.has(RecursionLexer.ID)).toEqual(true);
+            expect(candidates.tokens.has(RecursionLexer.OPEN_BRACE)).toEqual(true);
+            expect(candidates.tokens.has(RecursionLexer.CLOSE_BRACE)).toEqual(true);
         });
     });
 

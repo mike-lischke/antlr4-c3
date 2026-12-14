@@ -510,6 +510,8 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             // The current state execution pipeline contains all yet-to-be-processed ATN states in this rule.
             // For each such state we store the token index + a list of rules that lead to it.
             var statePipeline = new LinkedList<PipelineEntry>();
+            var visitedStates = new HashSet<long>();
+            var tokenStride = (long)this.tokens.Count;
 
             // Bootstrap the pipeline.
             statePipeline.AddLast(new PipelineEntry(startState, tokenIndex));
@@ -519,6 +521,16 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             {
                 currentEntry = statePipeline.Last();
                 statePipeline.RemoveLast();
+
+                // Different ATN paths can reach the same state at the same token index (for example in nested loops),
+                // and all of them would continue identically. Process each such pair only once to avoid exponential
+                // walks on ambiguous loops.
+                var stateKey = currentEntry.State.stateNumber * tokenStride + currentEntry.TokenIndex;
+                if (!visitedStates.Add(stateKey))
+                {
+                    continue;
+                }
+
                 ++this.statesProcessed;
 
                 currentSymbol = this.tokens[currentEntry.TokenIndex].Type;

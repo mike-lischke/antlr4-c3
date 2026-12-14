@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using Antlr4.Runtime;
 using Antlr4.Runtime.Atn;
 using Antlr4CodeCompletion.Core.CodeCompletion;
@@ -322,6 +324,35 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
             Check.That(candidates.Tokens).HasSize(1);
             Check.That(candidates.Tokens.ContainsKey(PredicateLexer.LOREM)).IsFalse();
             Check.That(candidates.Tokens).ContainsKey(PredicateLexer.IPSUM);
+        }
+
+        [Fact]
+        public void Completion_AvoidsExponentialWalksInRecursiveLoops()
+        {
+            var input = "cpptext { " + string.Join(" ", Enumerable.Repeat("foo", 20)) + " }";
+            var inputStream = new AntlrInputStream(input);
+            var lexer = new RecursionLexer(inputStream);
+            var tokenStream = new CommonTokenStream(lexer);
+            var parser = new RecursionParser(tokenStream);
+
+            lexer.RemoveErrorListeners();
+            parser.RemoveErrorListeners();
+            var ctx = parser.cppText();
+
+            var core = new CodeCompletionCore(parser, null, null);
+            var candidates = core.CollectCandidates(21, ctx);
+
+            Check.That(candidates.Tokens).HasSize(5);
+            Check.That(candidates.Tokens).ContainsKey(RecursionLexer.CPP_TEXT);
+            Check.That(candidates.Tokens).ContainsKey(RecursionLexer.ID);
+            Check.That(candidates.Tokens).ContainsKey(RecursionLexer.OPEN_BRACE);
+            Check.That(candidates.Tokens).ContainsKey(RecursionLexer.CLOSE_BRACE);
+            Check.That(candidates.Tokens).ContainsKey(RecursionLexer.WS);
+
+            var field = typeof(CodeCompletionCore).GetField("statesProcessed",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            var statesProcessed = (int)field.GetValue(core);
+            Check.That(statesProcessed < 1000).IsTrue();
         }
     }
 }

@@ -1,0 +1,8 @@
+CPP_TEXT=1
+ID=2
+OPEN_BRACE=3
+CLOSE_BRACE=4
+WS=5
+'cpptext'=1
+'{'=3
+'}'=4

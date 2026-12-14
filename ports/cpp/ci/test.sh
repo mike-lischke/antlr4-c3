@@ -14,6 +14,7 @@ TESTS="
 whitebox
 expr
 predicate
+recursion
 cpp14
 "
 

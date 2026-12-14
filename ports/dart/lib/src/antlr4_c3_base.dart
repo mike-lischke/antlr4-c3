@@ -381,9 +381,22 @@ class CodeCompletionCore {
     }
 
     List<PipelineEntry> statePipeline = [PipelineEntry(startState, tokenIndex)];
+    Set<int> visitedStates = {};
+    int tokenStride = tokens.length;
 
     while (statePipeline.isNotEmpty) {
       PipelineEntry currentEntry = statePipeline.removeLast();
+
+      // Different ATN paths can reach the same state at the same token index (for example in nested loops),
+      // and all of them would continue identically. Process each such pair only once to avoid exponential
+      // walks on ambiguous loops.
+      int stateKey =
+          currentEntry.state.stateNumber * tokenStride + currentEntry.tokenIndex;
+      if (visitedStates.contains(stateKey)) {
+        continue;
+      }
+      visitedStates.add(stateKey);
+
       statesProcessed++;
 
       currentSymbol = tokens[currentEntry.tokenIndex].type;
