@@ -15,6 +15,8 @@ This project contains a grammar agnostic code completion engine for [antlr-ng](h
 
 The original implementation is provided as a node.js package (works in both, Node.js and browsers), and is written in TypeScript. Ports to **Java**, **C#**, **C++** and **Dart** are available in the `ports` subfolder.
 
+An online demo that runs the `Expr` grammar through the completion core in the browser is available at [mike-lischke.github.io/antlr4-c3](https://mike-lischke.github.io/antlr4-c3/).
+
 # Overview
 
 This library provides a common infrastructure for code completion implementations. The c3 engine implementation is based on a walk over the internal ATN ([Augmented Transition Network](https://en.wikipedia.org/wiki/Augmented_transition_network)), but taking every path instead of using the prediction implementation. The antlr-ng runtime even provides the [LL1Analyzer](https://github.com/antlr/antlr4/blob/master/runtime/Java/src/org/antlr/v4/runtime/atn/LL1Analyzer.java) class, which helps with retrieving follow sets for a given ATN state, but is meant to be used in different contexts (usually errors).
