@@ -6,6 +6,27 @@
 
 # antlr4-c3 Release Notes
 
+## 3.5.0
+
+- Added cancellation and timeout support to `collectCandidates` (`timeout` and `cancel` options) and the `CandidatesCollection.isCancelled` flag.
+- Added a browser demo and published it to GitHub Pages.
+- Upgraded dependencies, including `antlr4ng` 3.1.0, Vitest 5, ESLint 10, esbuild 0.28, antlr-ng 1.0.10 and TypeScript 7 native builds.
+- Fixed bug #37 Nullable rule completion in the C# and Dart ports.
+- Fixed bug #42 Cold token streams in candidate collection.
+- Fixed bug #66 Follow sets depending on semantic predicates being cached across runs.
+- Fixed bug #74 Exponential ATN walks in recursive loops.
+- Fixed bug #77 Ignored tokens affecting cached follow lists.
+- Fixed bug #92 Symbols from namespace scopes being collected twice.
+- Fixed bug #117 `symbolWithContext` stack overflow and dependency isolation.
+- Fixed bug #158 Missing preferred rule candidates when shortcut walks touch the caret.
+- Fixed bug #178 Test timeout for the large symbol table stress test on slower machines.
+- Fixed symbol table traversal, lookup, namespace path, dependency cycle and cleanup defects.
+- Improved completion walk fidelity for precedence levels, token stream channels and follow list merging, with cancellation and timeout checks during walks.
+- Removed the in-repository Java port; it is maintained at [Strumenta/antlr4-c3-java](https://github.com/Strumenta/antlr4-c3-java) (#175).
+- Added a Conan build variant to the C++ port (#138).
+- Updated the C# and Dart ports to current SDKs and runtimes.
+- Made English the default Dart port readme, with a separate Chinese translation.
+
 ## 3.4.3
 
 Upgraded dependencies.

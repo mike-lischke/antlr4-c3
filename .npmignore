@@ -16,6 +16,7 @@ images/
 coverage/
 package
 *.tgz
+.tools/
 .vscode/
 .eslintrc.json
 .github/
