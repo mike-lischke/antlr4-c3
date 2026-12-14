@@ -11,6 +11,7 @@ src/
 lib/*.map
 tests/
 ports/
+demo/
 images/
 coverage/
 package

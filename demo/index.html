@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>antlr4-c3 completion demo</title>
+    <meta name="description" content="Try the antlr4-c3 code completion engine online against the Expr test grammar." />
+    <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+    <header>
+        <h1>antlr4-c3 completion demo</h1>
+        <p>
+            Edit the expression below and place the caret where you want completion candidates. The engine walks the
+            ATN of the <code>Expr</code> grammar from this repository's test suite and reports the tokens and rules it
+            would suggest. Begin with the plain token view, then enable the options to see how ignored tokens and
+            preferred rules change the result. Everything runs in your browser.
+        </p>
+        <p class="links">
+            <a href="https://github.com/mike-lischke/antlr4-c3">Repository</a>
+            <a href="https://www.npmjs.com/package/antlr4-c3">npm package</a>
+        </p>
+    </header>
+
+    <main>
+        <section class="editor">
+            <label for="source">Expression</label>
+            <textarea id="source" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+            <p class="caret">
+                Caret token index: <output id="caretIndex">0</output>
+                &nbsp;·&nbsp; <span id="errorCount"></span>
+            </p>
+        </section>
+
+        <section class="options">
+            <fieldset>
+                <legend>Engine options</legend>
+                <label><input type="checkbox" id="ignoreOperators" /> Ignore identifiers and operators</label>
+                <label><input type="checkbox" id="preferRules" /> Prefer the <code>variableRef</code> and
+                    <code>functionRef</code> rules</label>
+                <label><input type="checkbox" id="translateTopDown" /> Translate preferred rules top-down</label>
+            </fieldset>
+        </section>
+
+        <section class="results">
+            <div>
+                <h2>Token candidates</h2>
+                <ul id="tokenCandidates"></ul>
+            </div>
+            <div>
+                <h2>Rule candidates</h2>
+                <ul id="ruleCandidates"></ul>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>
+            Token candidates list the tokens that may follow, with the fixed token chain that can be suggested as a
+            whole. Rule candidates list the preferred rules with their call stack.
+        </p>
+    </footer>
+
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

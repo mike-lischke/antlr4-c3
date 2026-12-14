@@ -54,8 +54,9 @@ Parser (antlr4ng) → CodeCompletionCore.collectCandidates(caretTokenIndex, cont
 | `src/` | Completion core (`CodeCompletionCore.ts`), symbol table and symbol classes, `types.ts`, `utils.ts` (`longestCommonPrefix`) |
 | `tests/` | Vitest specs, the grammars `CPP14.g4`, `Expr.g4`, `Whitebox.g4`, `tests/tsconfig.json` and the gitignored `tests/generated/` parsers |
 | `ports/` | C#, C++, Dart and Java ports with their own build systems, tests and documentation |
+| `demo/` | Browser demo (Vite app) published to GitHub Pages; uses the Expr grammar and imports `src/` directly |
 | `docs/adr/` | Architecture decision records explaining why the structural rules look the way they do |
-| `.github/workflows/` | `nodejs.yml` for the npm gates and `maven.yml`, `cmake.yml`, `dart.yml` for the ports |
+| `.github/workflows/` | `nodejs.yml` for the npm gates, `pages.yml` for the demo and `maven.yml`, `cmake.yml`, `dart.yml` for the ports |
 
 ### Public API contract
 
@@ -139,9 +140,11 @@ Follow `eslint.config.mjs`, `tsconfig.json` and `tests/tsconfig.json`; the rules
 | Unit tests | `npm run test` |
 | Unit tests with coverage | `npm run test-coverage` |
 | Generate test parsers | `npm run generate` |
+| Run the browser demo locally | `npm run demo:dev` |
+| Build the browser demo | `npm run demo:build` |
 | Release pipeline (build, generate, test) | `npm run prepublishOnly` |
 
-CI (`.github/workflows/nodejs.yml`) runs `npm ci` and `npm run prepublishOnly` on Node 24 and 26 and ignores changes under `ports/`. The port workflows (`maven.yml`, `cmake.yml`, `dart.yml`) build and test `ports/` and are independent of the npm scripts.
+CI (`.github/workflows/nodejs.yml`) runs `npm ci` and `npm run prepublishOnly` on Node 24 and 26 and ignores changes under `ports/`. The port workflows (`maven.yml`, `cmake.yml`, `dart.yml`) build and test `ports/` and are independent of the npm scripts. `pages.yml` builds `demo/` on Node 24 and deploys it as the GitHub Pages site of the repository.
 
 The executed JavaScript comes from esbuild, so a TypeScript upgrade influences type checks and declaration emit only. `npm run tsc:native` runs the compiler from the `typescript-native` alias (`npm:typescript@7`); the `typescript` 6.x package is only there for `typescript-eslint` and the editor.
 

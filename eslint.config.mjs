@@ -16,7 +16,7 @@ export default defineConfig(
     tseslint.configs.strictTypeChecked,
     tseslint.configs.stylisticTypeChecked,
     jsdoc.configs["flat/recommended"],
-    globalIgnores(["**/generated/*"], "c3/generated"),
+    globalIgnores(["**/generated/*", "demo/dist/"], "c3/ignored"),
     {
         name: "c3/rules",
         plugins: {

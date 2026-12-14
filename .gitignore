@@ -43,6 +43,10 @@ jspm_packages
 # Generated files
 /ports/java/target/
 /tests/generated/
+/demo/generated/
+
+# Demo build output
+/demo/dist/
 
 # OS stuff
 .DS_Store

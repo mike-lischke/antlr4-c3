@@ -26,6 +26,9 @@
         "test-coverage": "vitest run --coverage",
         "test": "vitest run --no-watch --no-coverage",
         "generate": "antlr-ng -Dlanguage=TypeScript tests/CPP14.g4 tests/Expr.g4 tests/Whitebox.g4 -l false -o tests/generated --exact-output-dir",
+        "demo:generate": "antlr-ng -Dlanguage=TypeScript tests/Expr.g4 -o demo/generated --exact-output-dir",
+        "demo:dev": "npm run demo:generate && vite --config demo/vite.config.ts",
+        "demo:build": "npm run demo:generate && npm run tsc:native -- -p demo/tsconfig.json && vite build --config demo/vite.config.ts",
         "eslint": "eslint .",
         "tsc:native": "node ./node_modules/typescript-native/bin/tsc",
         "build-mjs": "npm run build-bundle -- --outfile=lib/index.mjs --format=esm",
@@ -48,6 +51,7 @@
         "typescript": "6.0.3",
         "typescript-eslint": "8.75.0",
         "typescript-native": "npm:typescript@7.0.2",
+        "vite": "8.4.2",
         "vitest": "5.1.2"
     },
     "dependencies": {
