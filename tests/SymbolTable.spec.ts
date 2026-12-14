@@ -330,6 +330,31 @@ describe("Symbol Table Tests", () => {
         expect(await classSymbol.getAllSymbols(VariableSymbol, true)).toHaveLength(1);
     });
 
+    it("Collects namespace symbols from enclosing scopes exactly once", async () => {
+        const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
+        const secondLevel = symbolTable.addNewSymbolOfType(NamespaceSymbol, undefined, "secondLevel");
+        const secondLevelA = symbolTable.addNewSymbolOfType(VariableSymbol, secondLevel, "secondLevel_A", 1);
+        const thirdLevel = symbolTable.addNewSymbolOfType(NamespaceSymbol, secondLevel, "thirdLevel");
+        const thirdLevelA = symbolTable.addNewSymbolOfType(VariableSymbol, thirdLevel, "thirdLevel_A", 2);
+        const thirdLevelB = symbolTable.addNewSymbolOfType(VariableSymbol, thirdLevel, "thirdLevel_B", 3);
+        const thirdLevelC = symbolTable.addNewSymbolOfType(VariableSymbol, thirdLevel, "thirdLevel_C", 4);
+
+        const secondLevelExpected = [secondLevelA, thirdLevelA, thirdLevelB, thirdLevelC];
+        expect(secondLevel.getAllSymbolsSync(VariableSymbol)).toEqual(secondLevelExpected);
+        expect(await secondLevel.getAllSymbols(VariableSymbol)).toEqual(secondLevelExpected);
+
+        const thirdLevelExpected = [thirdLevelA, thirdLevelB, thirdLevelC, secondLevelA];
+        expect(thirdLevel.getAllSymbolsSync(VariableSymbol)).toEqual(thirdLevelExpected);
+        expect(await thirdLevel.getAllSymbols(VariableSymbol)).toEqual(thirdLevelExpected);
+
+        const inner = symbolTable.addNewSymbolOfType(ClassSymbol, thirdLevel, "inner", [], []);
+        const innerVariable = symbolTable.addNewSymbolOfType(VariableSymbol, inner, "innerVariable", 5);
+
+        const innerExpected = [innerVariable, thirdLevelA, thirdLevelB, thirdLevelC, secondLevelA];
+        expect(inner.getAllSymbolsSync(VariableSymbol)).toEqual(innerExpected);
+        expect(await inner.getAllSymbols(VariableSymbol)).toEqual(innerExpected);
+    });
+
     it("Navigates in definition order across scope boundaries", () => {
         const symbolTable = new SymbolTable("main", { allowDuplicateSymbols: false });
         const class1 = symbolTable.addNewSymbolOfType(ClassSymbol, undefined, "class1", [], []);

@@ -370,24 +370,36 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
     public async getAllSymbols<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>,
         localOnly = false): Promise<T[]> {
         const result: T[] = [];
+        const seen = new Set<T>();
 
         // Special handling for namespaces, which act like grouping symbols in this scope,
         // so we show them as available in this scope.
         for (const child of this.#children) {
-            if (child instanceof t) {
+            if (child instanceof t && !seen.has(child)) {
+                seen.add(child);
                 result.push(child);
             }
 
             if (this.isNamespace(child)) {
                 const childSymbols = await child.getAllSymbols(t, true);
-                result.push(...childSymbols);
+                for (const symbol of childSymbols) {
+                    if (!seen.has(symbol)) {
+                        seen.add(symbol);
+                        result.push(symbol);
+                    }
+                }
             }
         }
 
         if (!localOnly) {
             if (this.parent) {
-                const childSymbols = await this.parent.getAllSymbols(t, localOnly);
-                result.push(...childSymbols);
+                const parentSymbols = await this.parent.getAllSymbols(t, localOnly);
+                for (const symbol of parentSymbols) {
+                    if (!seen.has(symbol)) {
+                        seen.add(symbol);
+                        result.push(symbol);
+                    }
+                }
             }
         }
 
@@ -407,24 +419,36 @@ export class ScopedSymbol extends BaseSymbol implements IScopedSymbol {
     public getAllSymbolsSync<T extends BaseSymbol, Args extends unknown[]>(t: SymbolConstructor<T, Args>,
         localOnly = false): T[] {
         const result: T[] = [];
+        const seen = new Set<T>();
 
         // Special handling for namespaces, which act like grouping symbols in this scope,
         // so we show them as available in this scope.
         for (const child of this.#children) {
-            if (child instanceof t) {
+            if (child instanceof t && !seen.has(child)) {
+                seen.add(child);
                 result.push(child);
             }
 
             if (this.isNamespace(child)) {
                 const childSymbols = child.getAllSymbolsSync(t, true);
-                result.push(...childSymbols);
+                for (const symbol of childSymbols) {
+                    if (!seen.has(symbol)) {
+                        seen.add(symbol);
+                        result.push(symbol);
+                    }
+                }
             }
         }
 
         if (!localOnly) {
             if (this.parent) {
-                const childSymbols = this.parent.getAllSymbolsSync(t, localOnly);
-                result.push(...childSymbols);
+                const parentSymbols = this.parent.getAllSymbolsSync(t, localOnly);
+                for (const symbol of parentSymbols) {
+                    if (!seen.has(symbol)) {
+                        seen.add(symbol);
+                        result.push(symbol);
+                    }
+                }
             }
         }
 
