@@ -91,7 +91,11 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                 }
             }
 
-            tokenStream.Seek(currentIndex);
+            // A token stream which was never read has index -1, which cannot be restored.
+            if (currentIndex >= 0)
+            {
+                tokenStream.Seek(currentIndex);
+            }
 
             var callStack = new LinkedList<int>();
             var startRule = context != null ? context.RuleIndex : 0;

@@ -4,8 +4,8 @@
  */
 
 import {
-    ATN, ATNState, IntervalSet, Parser, ParserRuleContext, Token, TokenStream, Vocabulary, Transition,
-    PredicateTransition, RuleTransition, RuleStartState, PrecedencePredicateTransition,
+    ATN, ATNState, BufferedTokenStream, IntervalSet, Parser, ParserRuleContext, Token, TokenStream, Vocabulary,
+    Transition, PredicateTransition, RuleTransition, RuleStartState, PrecedencePredicateTransition,
 } from "antlr4ng";
 
 import { longestCommonPrefix } from "./utils.js";
@@ -207,10 +207,17 @@ export class CodeCompletionCore {
         this.tokenStartIndex = context?.start ? context.start.tokenIndex : 0;
 
         const tokenStream: TokenStream = this.parser.tokenStream;
+        const bufferedStream = tokenStream instanceof BufferedTokenStream ? tokenStream : undefined;
 
         this.tokens = [];
         let offset = this.tokenStartIndex;
         while (true) {
+            // A buffered token stream fetches its tokens lazily, so a stream which was never read (or only
+            // partially) has no token at this index yet. `get` does not fetch, so do it here.
+            if (bufferedStream && offset >= tokenStream.size) {
+                bufferedStream.sync(offset);
+            }
+
             const token = tokenStream.get(offset++);
             if (token.channel === Token.DEFAULT_CHANNEL) {
                 this.tokens.push(token);

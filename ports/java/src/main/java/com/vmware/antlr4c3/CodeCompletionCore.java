@@ -76,6 +76,12 @@ public class CodeCompletionCore {
         tokens = new ArrayList<>();
         int offset = tokenStartIndex;
         while (true) {
+            // A buffered token stream fetches its tokens lazily, so a stream which was never read (or only
+            // partially) has no token at this index yet. get() does not fetch, so do it here.
+            if (tokenStream instanceof BufferedTokenStream && offset >= tokenStream.size()) {
+                ((BufferedTokenStream) tokenStream).fill();
+            }
+
             Token token = tokenStream.get(offset++);
             if (token == null) {
                 break;

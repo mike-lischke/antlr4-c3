@@ -273,5 +273,25 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
             Check.That(candidates.Tokens).ContainsKey(NullableLexer.Y);
             Check.That(candidates.Tokens).ContainsKey(NullableLexer.D);
         }
+
+        [Fact]
+        public void Completion_ColdTokenStream()
+        {
+            // Issue #42: the token stream has never been read, so its index is -1.
+            var input = "var c = ";
+            var inputStream = new AntlrInputStream(input);
+            var lexer = new ExprLexer(inputStream);
+            var tokenStream = new CommonTokenStream(lexer);
+            var parser = new ExprParser(tokenStream);
+
+            lexer.RemoveErrorListeners();
+            parser.RemoveErrorListeners();
+
+            var core = new CodeCompletionCore(parser, null, null);
+            var candidates = core.CollectCandidates(4, null);
+
+            Check.That(candidates.Tokens).HasSize(1);
+            Check.That(candidates.Tokens).ContainsKey(ExprLexer.EQUAL);
+        }
     }
 }

@@ -16,6 +16,15 @@ struct ExprGrammar {
   using Parser = ExprParser;
 };
 
+TEST(SimpleExpressionParser, ColdTokenStream) {
+  // Issue #42: the token stream has never been read, so no tokens are fetched yet.
+  AntlrPipeline<ExprGrammar> pipeline("var c = ");
+
+  c3::CodeCompletionCore completion(&pipeline.parser);
+  auto candidates = completion.collectCandidates(4);
+  EXPECT_THAT(Keys(candidates.tokens), UnorderedElementsAre(ExprLexer::EQUAL));
+}
+
 TEST(SimpleExpressionParser, MostSimpleSetup) {
   AntlrPipeline<ExprGrammar> pipeline("var c = a + b()");
   pipeline.parser.expression();

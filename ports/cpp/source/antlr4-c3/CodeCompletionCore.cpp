@@ -7,6 +7,7 @@
 
 #include "CodeCompletionCore.hpp"
 
+#include <BufferedTokenStream.h>
 #include <Parser.h>
 #include <ParserRuleContext.h>
 #include <Token.h>
@@ -110,6 +111,14 @@ CandidatesCollection CodeCompletionCore::collectCandidates(
   tokens = {};
   size_t offset = tokenStartIndex;
   while (true) {
+    // A buffered token stream fetches its tokens lazily, so a stream which was never read (or only
+    // partially) has no token at this index yet. get() does not fetch, so do it here.
+    if (offset >= tokenStream->size()) {
+      if (auto* const bufferedStream = dynamic_cast<antlr4::BufferedTokenStream*>(tokenStream)) {
+        bufferedStream->fill();
+      }
+    }
+
     const antlr4::Token* token = tokenStream->get(offset++);
     if (token->getChannel() == antlr4::Token::DEFAULT_CHANNEL) {
       tokens.push_back(token);

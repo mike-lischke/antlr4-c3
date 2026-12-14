@@ -195,4 +195,23 @@ public class ExprTest {
         assertEquals(1, found);
     }
 
+    @Test
+    @Order(3)
+    public void coldTokenStream() throws Exception {
+        // Issue #42: the token stream has never been read, so no tokens are fetched yet.
+        String expression = "var c = ";
+        ExprLexer lexer = new ExprLexer(CharStreams.fromString(expression));
+        CommonTokenStream tokens = new CommonTokenStream(lexer);
+        ExprParser parser = new ExprParser(tokens);
+
+        lexer.removeErrorListeners();
+        parser.removeErrorListeners();
+
+        CodeCompletionCore core = new CodeCompletionCore(parser);
+        CodeCompletionCore.CandidatesCollection candidates = core.collectCandidates(4, null);
+
+        assertEquals(1, candidates.tokens.size());
+        assertTrue(candidates.tokens.containsKey(ExprLexer.EQUAL));
+    }
+
 }

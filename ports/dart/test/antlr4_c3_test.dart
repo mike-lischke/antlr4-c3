@@ -210,4 +210,20 @@ void main() {
     expect(candidates.tokens.containsKey(NullableLexer.TOKEN_Y), isTrue);
     expect(candidates.tokens.containsKey(NullableLexer.TOKEN_D), isTrue);
   });
+
+  test('coldTokenStreamTest', () {
+    // Issue #42: a token stream which was never read has index -1.
+    var lexer = ExprLexer(InputStream.fromString('var c = '));
+    var tokens = CommonTokenStream(lexer);
+    var parser = ExprParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+
+    var core = CodeCompletionCore(parser, null, null);
+    var candidates = core.collectCandidates(4, null);
+
+    expect(candidates.tokens.length, 1);
+    expect(candidates.tokens.containsKey(ExprLexer.TOKEN_EQUAL), isTrue);
+  });
 }

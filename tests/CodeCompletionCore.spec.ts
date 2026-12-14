@@ -675,6 +675,22 @@ describe("Code Completion Tests", () => {
     });
 
     describe("Simple expression parser:", () => {
+        it("Works with a cold token stream", () => {
+            // Issue #42: the token stream has never been read, so its index is -1.
+            const inputStream = CharStream.fromString("var c = ");
+            const lexer = new ExprLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new ExprParser(tokenStream);
+            parser.removeErrorListeners();
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(4);
+
+            expect(candidates.tokens.size).toEqual(1);
+            expect(candidates.tokens.has(ExprLexer.EQUAL)).toEqual(true);
+        });
+
         it("Most simple setup", () => {
             // No customization happens here, so the c3 engine only returns lexer tokens.
             const inputStream = CharStream.fromString("var c = a + b()");

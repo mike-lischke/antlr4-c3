@@ -83,7 +83,10 @@ class CodeCompletionCore {
         break;
       }
     }
-    tokenStream.seek(currentIndex);
+    // A token stream which was never read has index -1, which cannot be restored.
+    if (currentIndex >= 0) {
+      tokenStream.seek(currentIndex);
+    }
 
     List<int> callStack = [];
     int startRule = context != null ? context.ruleIndex : 0;
