@@ -34,6 +34,11 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
         private readonly IDictionary<int, IDictionary<int, ISet<int>>> shortcutMap =
             new Dictionary<int, IDictionary<int, ISet<int>>>();
 
+        private readonly IDictionary<int, IDictionary<int, bool>> shortcutCaretInfo =
+            new Dictionary<int, IDictionary<int, bool>>();
+
+        private int caretVisits = 0;
+
         // Follow sets which depend on semantic predicates. They are only valid for the current collection run.
         private readonly IDictionary<int, FollowSetsHolder> runFollowSets =
             new Dictionary<int, FollowSetsHolder>();
@@ -75,7 +80,9 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
         public CandidatesCollection CollectCandidates(int caretTokenIndex, ParserRuleContext context)
         {
             this.shortcutMap.Clear();
+            this.shortcutCaretInfo.Clear();
             this.runFollowSets.Clear();
+            this.caretVisits = 0;
             this.candidates.Rules.Clear();
             this.candidates.Tokens.Clear();
             this.statesProcessed = 0;
@@ -382,6 +389,19 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             return isExhaustive;
         }
 
+        private bool HasPreferredRule(LinkedList<int> callStack)
+        {
+            foreach (var rule in callStack)
+            {
+                if (this.preferredRules.Contains(rule))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Walks the ATN for a single rule only. It returns the token stream position for each path that could be matched in this rule.
         /// The result can be empty in case we hit only non-epsilon transitions that didn't match the current input or if we
@@ -390,6 +410,8 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
         private ISet<int> ProcessRule(ATNState startState, int tokenIndex, LinkedList<int> callStack, string indentation)
         {
             // Start with rule specific handling before going into the ATN walk.
+
+            var caretVisitsBefore = this.caretVisits;
 
             // Check first if we've taken this path with the same input before.
             if (!this.shortcutMap.TryGetValue(startState.ruleIndex, out var positionMap))
@@ -401,7 +423,34 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             {
                 if (positionMap.ContainsKey(tokenIndex))
                 {
-                    return positionMap[tokenIndex];
+                    var hasInfo = false;
+                    var hadPreferredAncestor = false;
+                    if (this.shortcutCaretInfo.TryGetValue(startState.ruleIndex, out var ruleInfo))
+                    {
+                        hasInfo = ruleInfo.TryGetValue(tokenIndex, out hadPreferredAncestor);
+                    }
+
+                    if (!hasInfo)
+                    {
+                        return positionMap[tokenIndex];
+                    }
+
+                    var hasPreferred = this.preferredRules.Contains(startState.ruleIndex)
+                        || this.HasPreferredRule(callStack);
+                    if (hasPreferred)
+                    {
+                        var currentStack = new List<int>(callStack);
+                        currentStack.Add(startState.ruleIndex);
+                        this.TranslateToRuleIndex(currentStack);
+                        ++this.caretVisits;
+                        return positionMap[tokenIndex];
+                    }
+
+                    if (!hadPreferredAncestor)
+                    {
+                        ++this.caretVisits;
+                        return positionMap[tokenIndex];
+                    }
                 }
             }
 
@@ -443,6 +492,11 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
             if (tokenIndex >= this.tokens.Count - 1)
             {
                 // At caret?
+                if (this.preferredRules.Count > 0)
+                {
+                    ++this.caretVisits;
+                }
+
                 if (this.preferredRules.Contains(startState.ruleIndex))
                 {
                     // No need to go deeper when collecting entries and we reach a rule that we want to collect anyway.
@@ -581,6 +635,11 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
                         {
                             if (atCaret)
                             {
+                                if (this.preferredRules.Count > 0)
+                                {
+                                    ++this.caretVisits;
+                                }
+
                                 if (!this.TranslateToRuleIndex(callStack.ToList()))
                                 {
                                     foreach (var token in IntervalSet.Of(TokenConstants.MinUserTokenType, this.atn.maxTokenType).ToList())
@@ -618,6 +677,11 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
 
                                 if (atCaret)
                                 {
+                                    if (this.preferredRules.Count > 0)
+                                    {
+                                        ++this.caretVisits;
+                                    }
+
                                     if (!this.TranslateToRuleIndex(callStack.ToList()))
                                     {
                                         var list = set.ToList();
@@ -657,6 +721,18 @@ namespace Antlr4CodeCompletion.Core.CodeCompletion
 
             // Cache the result, for later lookup to avoid duplicate walks.
             positionMap[tokenIndex] = result;
+            if (this.caretVisits != caretVisitsBefore)
+            {
+                var hadPreferredAncestor = this.preferredRules.Count > 0
+                    && (this.preferredRules.Contains(startState.ruleIndex) || this.HasPreferredRule(callStack));
+                if (!this.shortcutCaretInfo.TryGetValue(startState.ruleIndex, out var ruleInfo))
+                {
+                    ruleInfo = new Dictionary<int, bool>();
+                    this.shortcutCaretInfo[startState.ruleIndex] = ruleInfo;
+                }
+
+                ruleInfo[tokenIndex] = hadPreferredAncestor;
+            }
 
             return result;
         }

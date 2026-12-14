@@ -108,6 +108,11 @@ private:
     size_t tokenListIndex;
   };
 
+  struct CaretShortcutInfo {
+    bool hadPreferredAncestor = false;
+    std::unordered_set<std::string> signatures;
+  };
+
   struct RuleWithStartToken {
     size_t startTokenIndex;
     size_t ruleIndex;
@@ -214,6 +219,16 @@ private:
   std::unordered_map<size_t, std::unordered_map<size_t, RuleEndStatus>> shortcutMap;
 
   /**
+   * Shortcut entries whose walk touched the caret. Their candidate collection
+   * depends on the current rule call stack, so the info records the context
+   * they were collected under.
+   */
+  std::unordered_map<size_t, std::unordered_map<size_t, CaretShortcutInfo>> shortcutCaretInfo;
+
+  /** Counts visits of the caret position during the current walk. */
+  size_t caretVisits = 0;
+
+  /**
    * Follow sets which depend on semantic predicates. They are only valid for
    * the current collection run.
    */
@@ -234,6 +249,10 @@ private:
   bool translateStackToRuleIndex(RuleWithStartTokenList const& ruleWithStartTokenList);
 
   bool translateToRuleIndex(size_t index, RuleWithStartTokenList const& ruleWithStartTokenList);
+
+  bool hasPreferredRule(RuleWithStartTokenList const& callStack) const;
+
+  std::string callStackSignature(RuleWithStartTokenList const& callStack) const;
 
   static std::vector<size_t> getFollowingTokens(const antlr4::atn::Transition* transition);
 

@@ -23,6 +23,8 @@ import { WhiteboxParser } from "./generated/WhiteboxParser";
 import { WhiteboxLexer } from "./generated/WhiteboxLexer";
 import { PredicateParser } from "./generated/PredicateParser";
 import { PredicateLexer } from "./generated/PredicateLexer";
+import { PreferredParser } from "./generated/PreferredParser";
+import { PreferredLexer } from "./generated/PreferredLexer";
 import { PrecedenceParser } from "./generated/PrecedenceParser";
 import { PrecedenceLexer } from "./generated/PrecedenceLexer";
 import { RecursionParser } from "./generated/RecursionParser";
@@ -478,6 +480,54 @@ describe("Code Completion Tests", () => {
 
             expect(candidates.tokens.size).toEqual(1);
             expect(candidates.tokens.has(ChannelLexer.IPSUM)).toEqual(true);
+        });
+    });
+
+    describe("Preferred rules grammar tests:", () => {
+        it("Collects all matching preferred rules at the caret", () => {
+            const inputStream = CharStream.fromString("a.b");
+            const lexer = new PreferredLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new PreferredParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.expression();
+
+            for (const translateRulesTopDown of [false, true]) {
+                const core = new CodeCompletionCore(parser);
+                core.translateRulesTopDown = translateRulesTopDown;
+                core.preferredRules = new Set([PreferredParser.RULE_variableRef, PreferredParser.RULE_functionRef]);
+
+                const candidates = core.collectCandidates(2, ctx);
+
+                expect(candidates.tokens.size).toEqual(0);
+                expect(candidates.rules.size).toEqual(2);
+                expect(candidates.rules.get(PreferredParser.RULE_variableRef)?.startTokenIndex).toEqual(0);
+                expect(candidates.rules.get(PreferredParser.RULE_functionRef)?.startTokenIndex).toEqual(0);
+            }
+        });
+
+        it("Collects all matching preferred rules with inline identifier", () => {
+            const inputStream = CharStream.fromString("a.b");
+            const lexer = new PreferredLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new PreferredParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.expression2();
+
+            for (const translateRulesTopDown of [false, true]) {
+                const core = new CodeCompletionCore(parser);
+                core.translateRulesTopDown = translateRulesTopDown;
+                core.preferredRules = new Set([PreferredParser.RULE_variableRef2, PreferredParser.RULE_functionRef2]);
+
+                const candidates = core.collectCandidates(2, ctx);
+
+                expect(candidates.tokens.size).toEqual(0);
+                expect(candidates.rules.size).toEqual(2);
+                expect(candidates.rules.get(PreferredParser.RULE_variableRef2)?.startTokenIndex).toEqual(0);
+                expect(candidates.rules.get(PreferredParser.RULE_functionRef2)?.startTokenIndex).toEqual(0);
+            }
         });
     });
 

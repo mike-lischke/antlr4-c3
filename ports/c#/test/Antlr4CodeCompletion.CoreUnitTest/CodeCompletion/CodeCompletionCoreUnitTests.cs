@@ -354,5 +354,57 @@ namespace Antlr4CodeCompletion.CoreUnitTest.CodeCompletion
             var statesProcessed = (int)field.GetValue(core);
             Check.That(statesProcessed < 1000).IsTrue();
         }
+
+        [Fact]
+        public void Completion_PreferredRulesAcrossShortcutReuse()
+        {
+            var inputStream = new AntlrInputStream("a.b");
+            var lexer = new PreferredLexer(inputStream);
+            var tokenStream = new CommonTokenStream(lexer);
+            var parser = new PreferredParser(tokenStream);
+
+            lexer.RemoveErrorListeners();
+            parser.RemoveErrorListeners();
+            var ctx = parser.expression();
+
+            var preferredRules = new HashSet<int>()
+            {
+                PreferredParser.RULE_variableRef,
+                PreferredParser.RULE_functionRef
+            };
+            var core = new CodeCompletionCore(parser, preferredRules, null);
+            var candidates = core.CollectCandidates(2, ctx);
+
+            Check.That(candidates.Tokens).HasSize(0);
+            Check.That(candidates.Rules).HasSize(2);
+            Check.That(candidates.Rules).ContainsKey(PreferredParser.RULE_variableRef);
+            Check.That(candidates.Rules).ContainsKey(PreferredParser.RULE_functionRef);
+        }
+
+        [Fact]
+        public void Completion_PreferredRulesAcrossShortcutReuseWithInlineIdentifier()
+        {
+            var inputStream = new AntlrInputStream("a.b");
+            var lexer = new PreferredLexer(inputStream);
+            var tokenStream = new CommonTokenStream(lexer);
+            var parser = new PreferredParser(tokenStream);
+
+            lexer.RemoveErrorListeners();
+            parser.RemoveErrorListeners();
+            var ctx = parser.expression2();
+
+            var preferredRules = new HashSet<int>()
+            {
+                PreferredParser.RULE_variableRef2,
+                PreferredParser.RULE_functionRef2
+            };
+            var core = new CodeCompletionCore(parser, preferredRules, null);
+            var candidates = core.CollectCandidates(2, ctx);
+
+            Check.That(candidates.Tokens).HasSize(0);
+            Check.That(candidates.Rules).HasSize(2);
+            Check.That(candidates.Rules).ContainsKey(PreferredParser.RULE_variableRef2);
+            Check.That(candidates.Rules).ContainsKey(PreferredParser.RULE_functionRef2);
+        }
     }
 }

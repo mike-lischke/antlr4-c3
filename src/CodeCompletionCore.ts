@@ -96,6 +96,14 @@ interface IPipelineEntry {
     tokenListIndex: number;
 }
 
+interface ICaretShortcutInfo {
+    /** Whether the cached walk saw a preferred rule in its call stack. */
+    hadPreferredAncestor: boolean;
+
+    /** Call stack signatures for top-down translation, where grouping by a selected ancestor is not possible. */
+    signatures?: Set<string>;
+}
+
 /** The main class for doing the collection process. */
 export class CodeCompletionCore {
     private static followSetsByATN = new Map<string, FollowSetsPerState>();
@@ -180,6 +188,15 @@ export class CodeCompletionCore {
     /** Set while collecting follow sets if a semantic predicate was evaluated. */
     private followSetsUsePredicates = false;
 
+    /** Counts visits of the caret position during the current walk. */
+    private caretVisits = 0;
+
+    /**
+     * Shortcut entries whose walk touched the caret. Their candidate collection depends on the current rule call
+     * stack, so the info records the context they were collected under.
+     */
+    private shortcutCaretInfo = new Map<number, Map<number, ICaretShortcutInfo>>();
+
     /** The collected candidates (rules and tokens). */
     private candidates: CandidatesCollection = new CandidatesCollection();
 
@@ -210,7 +227,9 @@ export class CodeCompletionCore {
         this.resetCancellation(options);
 
         this.shortcutMap.clear();
+        this.shortcutCaretInfo.clear();
         this.runFollowSets.clear();
+        this.caretVisits = 0;
         this.candidates.rules.clear();
         this.candidates.tokens.clear();
         this.statesProcessed = 0;
@@ -607,6 +626,7 @@ export class CodeCompletionCore {
         // Start with rule specific handling before going into the ATN walk.
 
         const tokenStride = this.tokens.length;
+        const caretVisitsBefore = this.caretVisits;
 
         // Check first if we've taken this path with the same input before. Left-recursive rules depend on the
         // precedence level they were entered with, so it is part of their cache key.
@@ -619,11 +639,55 @@ export class CodeCompletionCore {
             this.shortcutMap.set(startState.ruleIndex, positionMap);
         } else {
             if (positionMap.has(cacheKey)) {
-                if (this.showDebugOutput) {
-                    console.log("=====> shortcut");
+                const info = this.shortcutCaretInfo.get(startState.ruleIndex)?.get(cacheKey);
+                if (!info) {
+                    if (this.showDebugOutput) {
+                        console.log("=====> shortcut");
+                    }
+
+                    return positionMap.get(cacheKey)!;
                 }
 
-                return positionMap.get(cacheKey)!;
+                if (this.translateRulesTopDown) {
+                    if (this.preferredRules.has(startState.ruleIndex)
+                        || info.signatures?.has(this.callStackSignature(callStack))) {
+                        ++this.caretVisits;
+                        if (this.showDebugOutput) {
+                            console.log("=====> shortcut");
+                        }
+
+                        return positionMap.get(cacheKey)!;
+                    }
+                } else {
+                    const hasPreferred = this.preferredRules.has(startState.ruleIndex)
+                        || this.hasPreferredRule(callStack);
+                    if (hasPreferred) {
+                        // With the default rule stack traversal an enclosing preferred rule wins for any at-caret
+                        // emission of this walk, so translating the current stack covers all of them.
+                        callStack.push({
+                            startTokenIndex: this.tokens[tokenListIndex].tokenIndex,
+                            ruleIndex: startState.ruleIndex,
+                        });
+                        this.translateStackToRuleIndex(callStack);
+                        callStack.pop();
+
+                        ++this.caretVisits;
+                        if (this.showDebugOutput) {
+                            console.log("=====> shortcut");
+                        }
+
+                        return positionMap.get(cacheKey)!;
+                    }
+
+                    if (!info.hadPreferredAncestor) {
+                        ++this.caretVisits;
+                        if (this.showDebugOutput) {
+                            console.log("=====> shortcut");
+                        }
+
+                        return positionMap.get(cacheKey)!;
+                    }
+                }
             }
         }
 
@@ -665,6 +729,10 @@ export class CodeCompletionCore {
         });
 
         if (tokenListIndex >= this.tokens.length - 1) { // At caret?
+            if (this.preferredRules.size > 0) {
+                ++this.caretVisits;
+            }
+
             if (this.preferredRules.has(startState.ruleIndex)) {
                 // No need to go deeper when collecting entries and we reach a rule that we want to collect anyway.
                 this.translateStackToRuleIndex(callStack);
@@ -812,6 +880,9 @@ export class CodeCompletionCore {
                     }
                 } else if (transition.transitionType === Transition.WILDCARD) {
                     if (atCaret) {
+                        if (this.preferredRules.size > 0) {
+                            ++this.caretVisits;
+                        }
                         if (!this.translateStackToRuleIndex(callStack)) {
                             for (const token of IntervalSet.of(Token.MIN_USER_TOKEN_TYPE, this.atn.maxTokenType)
                                 .toArray()) {
@@ -843,6 +914,9 @@ export class CodeCompletionCore {
                         }
 
                         if (atCaret) {
+                            if (this.preferredRules.size > 0) {
+                                ++this.caretVisits;
+                            }
                             if (!this.translateStackToRuleIndex(callStack)) {
                                 const list = set.toArray();
                                 const hasTokenSequence = list.length === 1;
@@ -887,10 +961,52 @@ export class CodeCompletionCore {
             this.precedenceStack.pop();
         }
 
-        // Cache the result, for later lookup to avoid duplicate walks.
+        // Cache the result, for later lookup to avoid duplicate walks. Walks which touched the caret also store
+        // their candidate collection context, since preferred-rule translation depends on the caller rule stack.
         positionMap.set(cacheKey, result);
+        if (this.caretVisits !== caretVisitsBefore) {
+            let ruleInfo = this.shortcutCaretInfo.get(startState.ruleIndex);
+            if (!ruleInfo) {
+                ruleInfo = new Map();
+                this.shortcutCaretInfo.set(startState.ruleIndex, ruleInfo);
+            }
+
+            if (this.translateRulesTopDown) {
+                let info = ruleInfo.get(cacheKey);
+                if (!info) {
+                    info = { hadPreferredAncestor: false, signatures: new Set() };
+                    ruleInfo.set(cacheKey, info);
+                }
+                info.signatures!.add(this.callStackSignature(callStack));
+            } else {
+                const hadPreferredAncestor = this.preferredRules.size > 0
+                    && (this.preferredRules.has(startState.ruleIndex) || this.hasPreferredRule(callStack));
+                ruleInfo.set(cacheKey, { hadPreferredAncestor });
+            }
+        }
 
         return result;
+    }
+
+    private hasPreferredRule(callStack: RuleWithStartTokenList): boolean {
+        for (const rule of callStack) {
+            if (this.preferredRules.has(rule.ruleIndex)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private callStackSignature(callStack: RuleWithStartTokenList): string {
+        for (let i = callStack.length - 1; i >= 0; --i) {
+            const rule = callStack[i];
+            if (this.preferredRules.has(rule.ruleIndex)) {
+                return `${rule.ruleIndex}:${rule.startTokenIndex}`;
+            }
+        }
+
+        return "";
     }
 
     private generateBaseDescription(state: ATNState): string {

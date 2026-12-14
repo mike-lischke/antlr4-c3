@@ -99,7 +99,9 @@ CandidatesCollection CodeCompletionCore::collectCandidates(
   timeoutStart = std::chrono::steady_clock::now();
 
   shortcutMap.clear();
+  shortcutCaretInfo.clear();
   runFollowSets.clear();
+  caretVisits = 0;
   candidates.rules.clear();
   candidates.tokens.clear();
   candidates.isCancelled = false;
@@ -162,6 +164,26 @@ CandidatesCollection CodeCompletionCore::collectCandidates(
  */
 bool CodeCompletionCore::checkPredicate(const antlr4::atn::PredicateTransition* transition) {
   return transition->getPredicate()->eval(parser, &antlr4::ParserRuleContext::EMPTY);
+}
+
+bool CodeCompletionCore::hasPreferredRule(RuleWithStartTokenList const& callStack) const {
+  for (const RuleWithStartToken& rule : callStack) {
+    if (preferredRules.contains(rule.ruleIndex)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+std::string CodeCompletionCore::callStackSignature(RuleWithStartTokenList const& callStack) const {
+  for (auto iterator = callStack.rbegin(); iterator != callStack.rend(); ++iterator) {
+    if (preferredRules.contains(iterator->ruleIndex)) {
+      return std::to_string(iterator->ruleIndex) + ":" + std::to_string(iterator->startTokenIndex);
+    }
+  }
+
+  return "";
 }
 
 /**
@@ -463,13 +485,57 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
 
   // Start with rule specific handling before going into the ATN walk.
 
+  const size_t caretVisitsBefore = caretVisits;
+
   // Check first if we've taken this path with the same input before.
   std::unordered_map<size_t, RuleEndStatus>& positionMap = shortcutMap[startState->ruleIndex];
-  if (positionMap.contains(tokenListIndex)) {
-    if (debugOptions.showDebugOutput) {
-      std::cout << "=====> shortcut" << "\n";
+  const auto positionIterator = positionMap.find(tokenListIndex);
+  if (positionIterator != positionMap.end()) {
+    const auto infoMapIterator = shortcutCaretInfo.find(startState->ruleIndex);
+    const bool hasInfo = infoMapIterator != shortcutCaretInfo.end() &&
+                         infoMapIterator->second.contains(tokenListIndex);
+    if (!hasInfo) {
+      if (debugOptions.showDebugOutput) {
+        std::cout << "=====> shortcut" << "\n";
+      }
+      return positionIterator->second;
     }
-    return positionMap[tokenListIndex];
+
+    const CaretShortcutInfo& info = infoMapIterator->second.at(tokenListIndex);
+    if (translateRulesTopDown) {
+      if (preferredRules.contains(startState->ruleIndex) ||
+          info.signatures.contains(callStackSignature(callStack))) {
+        ++caretVisits;
+        if (debugOptions.showDebugOutput) {
+          std::cout << "=====> shortcut" << "\n";
+        }
+        return positionIterator->second;
+      }
+    } else {
+      const bool hasPreferred =
+          preferredRules.contains(startState->ruleIndex) || hasPreferredRule(callStack);
+      if (hasPreferred) {
+        callStack.push_back({
+            .startTokenIndex = tokens[tokenListIndex]->getTokenIndex(),
+            .ruleIndex = startState->ruleIndex,
+        });
+        translateStackToRuleIndex(callStack);
+        callStack.pop_back();
+        ++caretVisits;
+        if (debugOptions.showDebugOutput) {
+          std::cout << "=====> shortcut" << "\n";
+        }
+        return positionIterator->second;
+      }
+
+      if (!info.hadPreferredAncestor) {
+        ++caretVisits;
+        if (debugOptions.showDebugOutput) {
+          std::cout << "=====> shortcut" << "\n";
+        }
+        return positionIterator->second;
+      }
+    }
   }
 
   RuleEndStatus result;
@@ -516,6 +582,10 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
   });
 
   if (tokenListIndex >= tokens.size() - 1) {  // At caret?
+    if (!preferredRules.empty()) {
+      ++caretVisits;
+    }
+
     if (preferredRules.contains(startState->ruleIndex)) {
       // No need to go deeper when collecting entries and we reach a rule that
       // we want to collect anyway.
@@ -692,6 +762,9 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
 
         case antlr4::atn::TransitionType::WILDCARD: {
           if (atCaret) {
+            if (!preferredRules.empty()) {
+              ++caretVisits;
+            }
             if (!translateStackToRuleIndex(callStack)) {
               for (const auto token :
                    std::views::iota(antlr4::Token::MIN_USER_TOKEN_TYPE, atn->maxTokenType + 1)) {
@@ -726,6 +799,9 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
               set = set.complement(allUserTokens());
             }
             if (atCaret) {
+              if (!preferredRules.empty()) {
+                ++caretVisits;
+              }
               if (!translateStackToRuleIndex(callStack)) {
                 const std::vector<ptrdiff_t> list = set.toList();
                 const bool hasTokenSequence = list.size() == 1;
@@ -773,8 +849,19 @@ CodeCompletionCore::RuleEndStatus CodeCompletionCore::processRule(  // NOLINT
     precedenceStack.pop_back();
   }
 
-  // Cache the result, for later lookup to avoid duplicate walks.
+  // Cache the result, for later lookup to avoid duplicate walks. Walks which
+  // touched the caret also store their candidate collection context, since
+  // preferred-rule translation depends on the caller rule stack.
   positionMap[tokenListIndex] = result;
+  if (caretVisits != caretVisitsBefore) {
+    CaretShortcutInfo& info = shortcutCaretInfo[startState->ruleIndex][tokenListIndex];
+    if (translateRulesTopDown) {
+      info.signatures.insert(callStackSignature(callStack));
+    } else {
+      info.hadPreferredAncestor =
+          preferredRules.contains(startState->ruleIndex) || hasPreferredRule(callStack);
+    }
+  }
 
   return result;
 }

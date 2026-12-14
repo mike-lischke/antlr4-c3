@@ -34,6 +34,8 @@ class CodeCompletionCore {
   int statesProcessed = 0;
 
   final Map<int, Map<int, Set<int>>> shortcutMap = {};
+  final Map<int, Map<int, bool>> shortcutCaretInfo = {};
+  int caretVisits = 0;
   final Map<int, FollowSetsHolder> runFollowSets = {};
   bool followSetsUsePredicates = false;
   final CandidatesCollection candidates = CandidatesCollection();
@@ -67,7 +69,9 @@ class CodeCompletionCore {
   CandidatesCollection collectCandidates(
       int caretTokenIndex, ParserRuleContext? context) {
     shortcutMap.clear();
+    shortcutCaretInfo.clear();
     runFollowSets.clear();
+    caretVisits = 0;
     candidates.rules.clear();
     candidates.tokens.clear();
     statesProcessed = 0;
@@ -306,18 +310,57 @@ class CodeCompletionCore {
     return isExhaustive;
   }
 
+  bool _hasPreferredRule(List<int> ruleStack) {
+    for (int rule in ruleStack) {
+      if (preferredRules.contains(rule)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   Set<int> processRule(ATNState startState, int tokenIndex, List<int> callStack,
       String indentation) {
+    int caretVisitsBefore = caretVisits;
+
     Map<int, Set<int>>? positionMap = shortcutMap[startState.ruleIndex];
     if (positionMap == null) {
       positionMap = {};
       shortcutMap[startState.ruleIndex] = positionMap;
     } else {
       if (positionMap.containsKey(tokenIndex)) {
-        if (showDebugOutput) {
-          logger.fine("=====> shortcut");
+        final Map<int, bool>? caretInfo =
+            shortcutCaretInfo[startState.ruleIndex];
+        if (caretInfo == null || !caretInfo.containsKey(tokenIndex)) {
+          if (showDebugOutput) {
+            logger.fine("=====> shortcut");
+          }
+          return positionMap[tokenIndex]!;
         }
-        return positionMap[tokenIndex]!;
+
+        final bool hadPreferredAncestor = caretInfo[tokenIndex]!;
+        final bool hasPreferred =
+            preferredRules.contains(startState.ruleIndex) ||
+                _hasPreferredRule(callStack);
+        if (hasPreferred) {
+          callStack.add(startState.ruleIndex);
+          translateToRuleIndex(callStack);
+          callStack.removeLast();
+          caretVisits++;
+          if (showDebugOutput) {
+            logger.fine("=====> shortcut");
+          }
+          return positionMap[tokenIndex]!;
+        }
+
+        if (!hadPreferredAncestor) {
+          caretVisits++;
+          if (showDebugOutput) {
+            logger.fine("=====> shortcut");
+          }
+          return positionMap[tokenIndex]!;
+        }
       }
     }
 
@@ -348,6 +391,9 @@ class CodeCompletionCore {
     int currentSymbol = tokens[tokenIndex].type;
 
     if (tokenIndex >= tokens.length - 1) {
+      if (preferredRules.isNotEmpty) {
+        caretVisits++;
+      }
       if (preferredRules.contains(startState.ruleIndex)) {
         translateToRuleIndex(callStack);
       } else {
@@ -456,6 +502,9 @@ class CodeCompletionCore {
 
           case TransitionType.WILDCARD:
             if (atCaret) {
+              if (preferredRules.isNotEmpty) {
+                caretVisits++;
+              }
               if (!translateToRuleIndex(callStack)) {
                 for (int token in IntervalSet.ofRange(
                         Token.MIN_USER_TOKEN_TYPE, atn.maxTokenType)
@@ -485,6 +534,9 @@ class CodeCompletionCore {
                     Token.MIN_USER_TOKEN_TYPE, atn.maxTokenType));
               }
               if (atCaret) {
+                if (preferredRules.isNotEmpty) {
+                  caretVisits++;
+                }
                 if (!translateToRuleIndex(callStack)) {
                   List<int> list = set!.toList();
                   bool addFollowing = list.length == 1;
@@ -523,6 +575,14 @@ class CodeCompletionCore {
     callStack.removeLast();
 
     positionMap[tokenIndex] = result;
+    if (caretVisits != caretVisitsBefore) {
+      final bool hadPreferredAncestor = preferredRules.isNotEmpty &&
+          (preferredRules.contains(startState.ruleIndex) ||
+              _hasPreferredRule(callStack));
+      final Map<int, bool> info =
+          shortcutCaretInfo.putIfAbsent(startState.ruleIndex, () => {});
+      info[tokenIndex] = hadPreferredAncestor;
+    }
 
     return result;
   }

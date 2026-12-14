@@ -18,6 +18,8 @@ import 'gen/PredicateLexer.dart';
 import 'gen/PredicateParser.dart';
 import 'gen/RecursionLexer.dart';
 import 'gen/RecursionParser.dart';
+import 'gen/PreferredLexer.dart' as preferred_lexer;
+import 'gen/PreferredParser.dart' as preferred_parser;
 
 class CountingErrorListener extends BaseErrorListener {
   int errorCount = 0;
@@ -298,5 +300,54 @@ void main() {
     expect(candidates.tokens.containsKey(RecursionLexer.TOKEN_CLOSE_BRACE), isTrue);
     expect(candidates.tokens.containsKey(RecursionLexer.TOKEN_WS), isTrue);
     expect(core.statesProcessed, lessThan(1000));
+  });
+
+  test('preferredRulesAcrossShortcutReuseTest', () {
+    var lexer = preferred_lexer.PreferredLexer(InputStream.fromString('a.b'));
+    var tokens = CommonTokenStream(lexer);
+    var parser = preferred_parser.PreferredParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+    var ctx = parser.expression();
+
+    var core = CodeCompletionCore(
+        parser,
+        {preferred_parser.RULE_variableRef, preferred_parser.RULE_functionRef},
+        null);
+    var candidates = core.collectCandidates(2, ctx);
+
+    expect(candidates.tokens.length, 0);
+    expect(candidates.rules.length, 2);
+    expect(candidates.rules.containsKey(preferred_parser.RULE_variableRef),
+        isTrue);
+    expect(candidates.rules.containsKey(preferred_parser.RULE_functionRef),
+        isTrue);
+  });
+
+  test('preferredRulesAcrossShortcutReuseWithInlineIdentifierTest', () {
+    var lexer = preferred_lexer.PreferredLexer(InputStream.fromString('a.b'));
+    var tokens = CommonTokenStream(lexer);
+    var parser = preferred_parser.PreferredParser(tokens);
+
+    lexer.removeErrorListeners();
+    parser.removeErrorListeners();
+    var ctx = parser.expression2();
+
+    var core = CodeCompletionCore(
+        parser,
+        {
+          preferred_parser.RULE_variableRef2,
+          preferred_parser.RULE_functionRef2
+        },
+        null);
+    var candidates = core.collectCandidates(2, ctx);
+
+    expect(candidates.tokens.length, 0);
+    expect(candidates.rules.length, 2);
+    expect(candidates.rules.containsKey(preferred_parser.RULE_variableRef2),
+        isTrue);
+    expect(candidates.rules.containsKey(preferred_parser.RULE_functionRef2),
+        isTrue);
   });
 }
