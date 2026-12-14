@@ -13,7 +13,7 @@
 
 This project contains a grammar agnostic code completion engine for [antlr-ng](https://www.antlr-ng.org) (and ANTLR4) based parsers. The c3 engine is able to provide code completion candidates useful for editors with ANTLR generated parsers, independent of the actual language/grammar used for the generation.
 
-The original implementation is provided as a node.js package (works in both, Node.js and browsers), and is written in TypeScript. Ports to **Java**, **C#**, **C++** and **Dart** are available in the `ports` subfolder.
+The original implementation is provided as a node.js package (works in both, Node.js and browsers), and is written in TypeScript. Ports to **C#**, **C++** and **Dart** are available in the `ports` subfolder. The **Java** port is maintained in its own repository at [Strumenta/antlr4-c3-java](https://github.com/Strumenta/antlr4-c3-java) and published to Maven Central as `com.strumenta.antlr4-c3:antlr4-c3-java`.
 
 An online demo that runs the `Expr` grammar through the completion core in the browser is available at [mike-lischke.github.io/antlr4-c3](https://mike-lischke.github.io/antlr4-c3/).
 

@@ -15,7 +15,7 @@ These rules apply to every AI model or automation working in this repository, in
 
 ## What this repository is
 
-`antlr4-c3` is a grammar-agnostic code completion engine for ANTLR4 and antlr-ng based parsers, written in TypeScript and published as an ESM/CJS bundle plus declaration files. It contains the completion core (`CodeCompletionCore`), a small symbol table with a symbol/type hierarchy (`SymbolTable`, `BaseSymbol`, `ScopedSymbol`, …), and ports of the core to Java, C#, C++ and Dart in `ports/`.
+`antlr4-c3` is a grammar-agnostic code completion engine for ANTLR4 and antlr-ng based parsers, written in TypeScript and published as an ESM/CJS bundle plus declaration files. It contains the completion core (`CodeCompletionCore`), a small symbol table with a symbol/type hierarchy (`SymbolTable`, `BaseSymbol`, `ScopedSymbol`, …), and ports of the core to C#, C++ and Dart in `ports/`. The Java port is maintained in its own repository at [Strumenta/antlr4-c3-java](https://github.com/Strumenta/antlr4-c3-java).
 
 ## The TypeScript implementation is the reference
 
@@ -23,7 +23,7 @@ The `ports/` folders are independent re-implementations. Their reference for beh
 
 - Completion results (candidate tokens and rules, follow token chains, rule stacks), error behavior and public member names must stay stable. A behavioral difference is a bug, not design freedom.
 - The package is consumed by editors and language servers. Renaming, removing or re-typing a public member exported from `index.ts` is a breaking API change: propose it, explain the impact and wait for approval.
-- Do not touch `ports/` as a side effect of a TypeScript change. The ports have their own build systems (Maven, CMake, .NET, Dart) and their own CI workflows; changing them needs an explicit request.
+- Do not touch `ports/` as a side effect of a TypeScript change. The ports have their own build systems (CMake, .NET, Dart) and their own CI workflows; changing them needs an explicit request.
 
 ## Performance
 

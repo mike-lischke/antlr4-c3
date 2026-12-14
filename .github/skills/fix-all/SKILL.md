@@ -43,4 +43,4 @@ Report:
 - Any files that needed non-obvious changes, with the reason.
 - Pre-existing findings you deliberately did not touch, and anything you could not fix, with the reason.
 
-Do not touch `ports/` or run the port builds (Maven, CMake, .NET, Dart) as part of this skill. Ask the user first.
+Do not touch `ports/` or run the port builds (CMake, .NET, Dart) as part of this skill. Ask the user first.

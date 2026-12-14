@@ -21,10 +21,10 @@ Order of priorities: **correctness and stable candidates, then speed, then reada
 
 - Some code is intentionally less abstract than it could be (direct ATN/transition access, plain arrays and maps) because it runs per visited state.
 - Correctness still wins: a faster variant that changes candidates, rule stacks or error behavior is rejected.
-- The Java, C#, C++ and Dart ports mirror this structure, so the cost model is the same in all five implementations.
+- The C#, C++ and Dart ports mirror this structure, so the cost model is the same in all four in-repository implementations.
 
 ## Alternatives
 
-- **Optimize later, design for beauty first.** The walk is hard to change once four ports mirror it, and "later" never comes with a measurable baseline.
+- **Optimize later, design for beauty first.** The walk is hard to change once the ports mirror it, and "later" never comes with a measurable baseline.
 - **Cache per instance.** Would rebuild the follow sets for every keystroke and lose the benefit of the static cache.
 - **Rely on the JIT to fix hot-path cost.** It cannot remove allocations or redundant work inside a single call.

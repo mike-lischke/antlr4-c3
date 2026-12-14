@@ -12,5 +12,6 @@ Short records of the decisions that shape this repository. Each file states the 
 | [0006](0006-native-typescript-7-side-by-side.md) | Run the native TypeScript 7 compiler side by side with the 6.x API |
 | [0007](0007-candidate-collection-can-be-cancelled.md) | Candidate collection can be cancelled |
 | [0008](0008-browser-demo-in-the-repository.md) | The browser demo lives in the repository and deploys to GitHub Pages |
+| [0009](0009-java-port-lives-in-its-own-repository.md) | The Java port lives in its own repository |
 
 The operational rules for agents and contributors are in [../../AGENTS.md](../../AGENTS.md) and [../../.github/copilot-instructions.md](../../.github/copilot-instructions.md); the ADRs explain *why* those rules look the way they do.

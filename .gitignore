@@ -41,7 +41,6 @@ jspm_packages
 .antlr
 
 # Generated files
-/ports/java/target/
 /ports/c#/**/bin/
 /ports/c#/**/obj/
 /tests/generated/

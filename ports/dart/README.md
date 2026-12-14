@@ -15,7 +15,7 @@
   </a>
 </p>
 
-这是antlr4-c3库的Dart版本。翻译自：[antlr4-c3 java](https://github.com/mike-lischke/antlr4-c3/tree/main/ports/java)
+这是antlr4-c3库的Dart版本。翻译自：[antlr4-c3 java](https://github.com/Strumenta/antlr4-c3-java)
 
 ## 用法
 

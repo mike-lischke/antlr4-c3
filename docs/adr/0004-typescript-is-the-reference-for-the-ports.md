@@ -5,7 +5,7 @@
 
 ## Context
 
-`ports/` contains independent re-implementations of the completion core in C#, C++, Dart and Java. Each has its own build system (MSBuild, CMake, Dart, Maven), its own tests and its own CI workflow. The Java port documents that the only differences from the TypeScript implementation are Java logging and one additional field in `CandidatesCollection`; the C++ port adds cancellation. The TypeScript package is also the artifact published to npm and consumed by editors and language servers.
+`ports/` contains independent re-implementations of the completion core in C#, C++ and Dart. Each has its own build system (MSBuild, CMake, Dart), its own tests and its own CI workflow. The C++ port adds cancellation. The TypeScript package is also the artifact published to npm and consumed by editors and language servers. The Java port is maintained in its own repository ([Strumenta/antlr4-c3-java](https://github.com/Strumenta/antlr4-c3-java)), see [ADR 0009](0009-java-port-lives-in-its-own-repository.md).
 
 ## Decision
 
@@ -16,7 +16,7 @@
 ## Consequences
 
 - The TypeScript source is read as the specification. Small, surgical changes that keep the original structure recognizable are preferred over rewrites.
-- Public API changes ripple across four ecosystems; renaming or removing an exported member is a breaking change for the npm package and for the ports.
+- Public API changes ripple across all ports; renaming or removing an exported member is a breaking change for the npm package and for the ports.
 - The npm workflows and the port workflows stay independent, so a broken port build does not block a package release and vice versa.
 
 ## Alternatives

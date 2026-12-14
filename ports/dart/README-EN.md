@@ -14,7 +14,7 @@
     English
 </p>
 
-This is the Dart version of the antlr4-c3 library. Translated from: [antlr4-c3 java](https://github.com/mike-lischke/antlr4-c3/tree/main/ports/java)
+This is the Dart version of the antlr4-c3 library. Translated from: [antlr4-c3 java](https://github.com/Strumenta/antlr4-c3-java)
 
 ## Usage
 

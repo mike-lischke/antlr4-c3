@@ -20,7 +20,7 @@ A completion run walks the ATN over every path and can take noticeable time for 
 - JavaScript is single threaded, so a signal can only change during a synchronous run when it is aborted from within the walk (for example by a semantic predicate) or was already aborted. The timeout is the feature that bounds a long run.
 - Every visited state pays one field read and one optional chain check; the timeout check, which reads the monotonic clock, runs only at rule boundaries.
 - The result object is a snapshot for every call, so a cancelled collection cannot be overwritten by a later run.
-- The Java, C# and Dart ports may adopt the same option shape later; `isCancelled` and the semantics of partial results are the contract to mirror.
+- The C# and Dart ports in this repository, and the externally maintained Java port, may adopt the same option shape later; `isCancelled` and the semantics of partial results are the contract to mirror.
 
 ## Alternatives
 

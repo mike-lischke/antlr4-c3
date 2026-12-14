@@ -2,4 +2,4 @@
 
 ## 1.0.0
 
-- Translated from: [antlr4-c3 java](https://github.com/mike-lischke/antlr4-c3/tree/main/ports/java)
+- Translated from: [antlr4-c3 java](https://github.com/Strumenta/antlr4-c3-java)
