@@ -1123,4 +1123,66 @@ describe("Code Completion Tests", () => {
             expect(candidates.rules.get(ExprParser.RULE_variableRef)?.startTokenIndex).toEqual(6);
         });
     });
+
+    describe("Diagnostics:", () => {
+        it("Reports statistics for the last collection", () => {
+            const inputStream = CharStream.fromString("var c = a + b");
+            const lexer = new ExprLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new ExprParser(tokenStream);
+            parser.removeErrorListeners();
+            parser.expression();
+
+            const core = new CodeCompletionCore(parser);
+            expect(core.getDiagnostics()).toEqual({
+                statesProcessed: 0,
+                caretVisits: 0,
+                tokensProcessed: 0,
+                timeInCollection: 0,
+                isCancelled: false,
+            });
+
+            const candidates = core.collectCandidates(6);
+            expect(candidates.isCancelled).toEqual(false);
+
+            const diagnostics = core.getDiagnostics();
+            expect(diagnostics.statesProcessed).toBeGreaterThan(0);
+            expect(diagnostics.caretVisits).toBeGreaterThan(0);
+            expect(diagnostics.tokensProcessed).toBeGreaterThan(0);
+            expect(diagnostics.timeInCollection).toBeGreaterThanOrEqual(0);
+            expect(diagnostics.isCancelled).toEqual(false);
+
+            // The returned diagnostics are a snapshot and are replaced by the next collection run.
+            const firstStatesProcessed = diagnostics.statesProcessed;
+            core.collectCandidates(6);
+            const secondDiagnostics = core.getDiagnostics();
+            expect(secondDiagnostics).not.toBe(diagnostics);
+            expect(secondDiagnostics.statesProcessed).toBeGreaterThan(0);
+            expect(diagnostics.statesProcessed).toEqual(firstStatesProcessed);
+        });
+
+        it("Reports cancellation in diagnostics", () => {
+            const inputStream = CharStream.fromString("LOREM ".repeat(200));
+            const lexer = new PredicateLexer(inputStream);
+            const tokenStream = new CommonTokenStream(lexer);
+
+            const parser = new PredicateParser(tokenStream);
+            parser.removeErrorListeners();
+            const ctx = parser.timeoutRule();
+            parser.walkStarted = false;
+
+            vi.spyOn(performance, "now").mockImplementation(() => {
+                return parser.walkStarted ? 1000 : 0;
+            });
+
+            const core = new CodeCompletionCore(parser);
+            const candidates = core.collectCandidates(200, ctx, { timeout: 100 });
+            expect(candidates.isCancelled).toEqual(true);
+
+            const diagnostics = core.getDiagnostics();
+            expect(diagnostics.isCancelled).toEqual(true);
+            expect(diagnostics.timeInCollection).toEqual(1000);
+        });
+    });
 });

@@ -28,6 +28,26 @@ export type RuleWithStartTokenList = IRuleWithStartToken[];
 /**
  * Options for a single candidate collection run.
  */
+/**
+ * Statistics about the last candidate collection run.
+ */
+export interface CompletionDiagnostics {
+    /** The number of ATN states processed during the walk. */
+    statesProcessed: number;
+
+    /** The number of times the caret position was reached while walking the ATN. */
+    caretVisits: number;
+
+    /** The number of visible tokens considered up to the caret. */
+    tokensProcessed: number;
+
+    /** The time spent collecting candidates, in milliseconds. */
+    timeInCollection: number;
+
+    /** True if the collection was cancelled or timed out. */
+    isCancelled: boolean;
+}
+
 export interface ICollectCandidatesOptions {
     /** Maximum time in milliseconds the collection may take. Zero, negative or undefined means no timeout. */
     timeout?: number;
@@ -191,6 +211,18 @@ export class CodeCompletionCore {
     /** Counts visits of the caret position during the current walk. */
     private caretVisits = 0;
 
+    /** Counts all caret visits for diagnostics, independent of the preferred rule cache handling. */
+    private diagnosticCaretVisits = 0;
+
+    /** Statistics of the last collection run. */
+    private lastDiagnostics: CompletionDiagnostics = {
+        statesProcessed: 0,
+        caretVisits: 0,
+        tokensProcessed: 0,
+        timeInCollection: 0,
+        isCancelled: false,
+    };
+
     /**
      * Shortcut entries whose walk touched the caret. Their candidate collection depends on the current rule call
      * stack, so the info records the context they were collected under.
@@ -226,10 +258,12 @@ export class CodeCompletionCore {
         options?: ICollectCandidatesOptions): CandidatesCollection {
         this.resetCancellation(options);
 
+        const collectionStart = this.timeoutStart;
         this.shortcutMap.clear();
         this.shortcutCaretInfo.clear();
         this.runFollowSets.clear();
         this.caretVisits = 0;
+        this.diagnosticCaretVisits = 0;
         this.candidates.rules.clear();
         this.candidates.tokens.clear();
         this.statesProcessed = 0;
@@ -330,6 +364,14 @@ export class CodeCompletionCore {
             console.log("\n\n");
         }
 
+        this.lastDiagnostics = {
+            statesProcessed: this.statesProcessed,
+            caretVisits: this.diagnosticCaretVisits,
+            tokensProcessed: this.tokens.length,
+            timeInCollection: performance.now() - collectionStart,
+            isCancelled: this.candidates.isCancelled,
+        };
+
         // The core reuses its collection for the next call, so hand out a snapshot that stays stable.
         const result = new CandidatesCollection();
         result.isCancelled = this.candidates.isCancelled;
@@ -337,6 +379,15 @@ export class CodeCompletionCore {
         result.rules = new Map(this.candidates.rules);
 
         return result;
+    }
+
+    /**
+     * Gets statistics about the last candidate collection run.
+     *
+     * @returns A snapshot of the diagnostics from the last call to {@link collectCandidates}.
+     */
+    public getDiagnostics(): CompletionDiagnostics {
+        return { ...this.lastDiagnostics };
     }
 
     /**
@@ -729,6 +780,7 @@ export class CodeCompletionCore {
         });
 
         if (tokenListIndex >= this.tokens.length - 1) { // At caret?
+            ++this.diagnosticCaretVisits;
             if (this.preferredRules.size > 0) {
                 ++this.caretVisits;
             }
@@ -880,6 +932,7 @@ export class CodeCompletionCore {
                     }
                 } else if (transition.transitionType === Transition.WILDCARD) {
                     if (atCaret) {
+                        ++this.diagnosticCaretVisits;
                         if (this.preferredRules.size > 0) {
                             ++this.caretVisits;
                         }
@@ -914,6 +967,7 @@ export class CodeCompletionCore {
                         }
 
                         if (atCaret) {
+                            ++this.diagnosticCaretVisits;
                             if (this.preferredRules.size > 0) {
                                 ++this.caretVisits;
                             }
