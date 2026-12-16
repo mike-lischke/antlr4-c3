@@ -6,6 +6,10 @@
 
 # antlr4-c3 Release Notes
 
+## 3.5.1
+
+- Fixed the published package: `.npmignore` no longer excludes the `lib/src` declaration files, and internal agent and ADR documentation is no longer shipped.
+
 ## 3.5.0
 
 - Added cancellation and timeout support to `collectCandidates` (`timeout` and `cancel` options) and the `CandidatesCollection.isCancelled` flag.

@@ -14,7 +14,8 @@
         "interp",
         "localctx",
         "philipps",
-        "unmocked"
+        "unmocked",
+        "vitest"
     ],
     "ignorePaths": [
         ".eslintrc.json",
